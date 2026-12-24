@@ -11,6 +11,7 @@ import type {
   SeedQueueEntry,
   SupportedLanguage,
 } from '../types/dictionary'
+import { selectModel } from '../config/ai-models'
 import { DictionaryDatabase } from './storage/dictionary-database'
 import { DictionaryGenerator } from './ai/dictionary-generator'
 import { TokenBudgetManager } from './token-budget-manager'
@@ -218,7 +219,7 @@ export class SeedProcessor {
           // Record token usage
           if (totalTokensUsed > 0) {
             await this.budgetManager.recordUsage(
-              `@cf/meta/llama-3.1-8b-instruct-seed`,
+              `${selectModel('definition')}-seed`,
               totalTokensUsed,
               processedLanguages.length
             )

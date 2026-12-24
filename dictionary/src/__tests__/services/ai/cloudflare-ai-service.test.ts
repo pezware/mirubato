@@ -39,16 +39,16 @@ describe('CloudflareAIService', () => {
 
       const result = await service.generateStructuredContent(
         'Define piano',
-        '@cf/meta/llama-3.1-8b-instruct'
+        '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
       )
 
       expect(result.response).toBe(mockResponse.response)
-      expect(result.model).toBe('@cf/meta/llama-3.1-8b-instruct')
+      expect(result.model).toBe('@cf/meta/llama-3.3-70b-instruct-fp8-fast')
       expect(result.latency_ms).toBeDefined()
       expect(result.cached).toBe(false)
 
       expect(mockEnv.AI.run).toHaveBeenCalledWith(
-        '@cf/meta/llama-3.1-8b-instruct',
+        '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
         {
           prompt: expect.stringContaining('Define piano'),
           max_tokens: 500,
@@ -57,6 +57,15 @@ describe('CloudflareAIService', () => {
           stream: false,
         }
       )
+    })
+
+    it('should return already parsed JSON answers as text', async () => {
+      const answer = { definition: 'A piano is a keyboard instrument.' }
+      ;(mockEnv.AI.run as any).mockResolvedValue({ response: answer })
+
+      const result = await service.generateStructuredContent('Define piano')
+
+      expect(service.parseJSONResponse(result.response!)).toEqual(answer)
     })
 
     it('should handle AI service errors', async () => {
@@ -287,7 +296,7 @@ describe('CloudflareAIService', () => {
   describe('logUsage', () => {
     it('should log AI usage to database', async () => {
       const usage = {
-        model_name: '@cf/meta/llama-3.1-8b-instruct',
+        model_name: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
         model_provider: 'cloudflare',
         operation_type: 'generation' as const,
         prompt_tokens: 10,

@@ -540,16 +540,20 @@ Extract and return as JSON:
 
 Only include fields you can determine from the text. Return valid JSON only.`
 
-    const response = await env.AI.run('@cf/meta/llama-3.2-3b-instruct', {
-      messages: [{ role: 'user', content: prompt }],
-      max_tokens: 500,
-      temperature: 0.1,
-    })
+    const response = await env.AI.run(
+      '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+      {
+        messages: [{ role: 'user', content: prompt }],
+        max_tokens: 500,
+        temperature: 0.1,
+      }
+    )
 
     // Parse AI response
-    const responseText = String(
-      (response as { response?: string })?.response || ''
-    )
+    // Workers AI can return JSON answers already parsed
+    const answer = (response as { response?: unknown })?.response || ''
+    const responseText =
+      typeof answer === 'string' ? answer : JSON.stringify(answer)
     const jsonMatch = responseText.match(/\{[\s\S]*\}/)
 
     if (jsonMatch) {

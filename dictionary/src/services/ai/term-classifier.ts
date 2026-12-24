@@ -46,8 +46,7 @@ export class TermClassifier {
     try {
       const prompt = this.createClassificationPrompt(term)
 
-      // Use the reliable 8B model for classification since 3B is having issues
-      const model = CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_1_8B.model
+      const model = CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_3_70B.model
 
       const response = await this.aiService.generateStructuredContent(
         prompt,
