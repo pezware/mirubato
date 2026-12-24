@@ -47,6 +47,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         --backup-dir)
             BACKUP_DIR="$2"
+            [[ "$BACKUP_DIR" = /* ]] || BACKUP_DIR="$PWD/$BACKUP_DIR"
             shift 2
             ;;
         -h|--help)
