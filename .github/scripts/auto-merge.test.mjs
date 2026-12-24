@@ -23,6 +23,8 @@ function github({
   checks = REQUIRED_CHECKS,
   files = ['api/src/index.ts'],
   enableError,
+  autoMerge = null,
+  disableError,
 } = {}) {
   const calls = []
   const api = async (method, path, body) => {
@@ -37,6 +39,14 @@ function github({
       const page = Number(new URL(path, 'http://x').searchParams.get('page'))
       const data = files.slice((page - 1) * 100, page * 100)
       return { status: 200, data: data.map(filename => ({ filename })) }
+    }
+    if (method === 'GET' && path.endsWith('/pulls/7')) {
+      return { status: 200, data: { auto_merge: autoMerge } }
+    }
+    if (body?.query?.includes('disablePullRequestAutoMerge')) {
+      calls.push('disable')
+      const errors = disableError && [{ message: disableError }]
+      return { status: 200, data: { errors } }
     }
     calls.push(path === '/graphql' ? 'enable' : path.split('/').pop())
     if (path === '/graphql' && enableError) {
@@ -118,6 +128,25 @@ test('workflow changes are approved but left for a person to merge', async () =>
   })
   await run(event(), api)
   assert.deepEqual(calls, ['reviews'])
+})
+
+test('a push that adds workflow changes turns auto-merge off before approving', async () => {
+  const { api, calls } = github({
+    files: ['.github/workflows/ci.yml'],
+    autoMerge: { merge_method: 'squash' },
+  })
+  await run(event('synchronize'), api)
+  assert.deepEqual(calls, ['disable', 'reviews'])
+})
+
+test('does not approve workflow changes when auto-merge stays on', async () => {
+  const { api, calls } = github({
+    files: ['.github/workflows/ci.yml'],
+    autoMerge: { merge_method: 'squash' },
+    disableError: 'Something went wrong',
+  })
+  await assert.rejects(run(event('synchronize'), api), /turn off auto-merge/)
+  assert.deepEqual(calls, ['disable'])
 })
 
 test('already mergeable: merges through branch protection', async () => {

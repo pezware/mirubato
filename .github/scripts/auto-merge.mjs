@@ -12,6 +12,10 @@ const ENABLE = `mutation ($id: ID!, $sha: GitObjectID!) {
   }) { clientMutationId }
 }`
 
+const DISABLE = `mutation ($id: ID!) {
+  disablePullRequestAutoMerge(input: { pullRequestId: $id }) { clientMutationId }
+}`
+
 export async function run(event, api) {
   const { action, pull_request: pr, repository, sender } = event
   const repo = `/repos/${repository.full_name}`
@@ -46,8 +50,11 @@ export async function run(event, api) {
     throw new Error(`${pr.base.ref} does not require: ${missing.join(', ')}`)
   }
 
-  // A new push leaves auto-merge alone, so turning it off by hand lasts.
-  if (action !== 'synchronize' && !(await changesWorkflows())) {
+  // A new push leaves auto-merge alone, so turning it off by hand lasts. But a
+  // push can add workflow changes after auto-merge is on, so those turn it off.
+  if (await changesWorkflows()) {
+    await disableAutoMerge()
+  } else if (action !== 'synchronize') {
     const { data, status } = await api('POST', '/graphql', {
       query: ENABLE,
       variables: { id: pr.node_id, sha },
@@ -74,6 +81,21 @@ export async function run(event, api) {
     body: 'Approved automatically: the author is a member of the organization or Claude Code.',
   })
   console.log('Approved.')
+
+  // Reads the current state, because the event can be older than the setting.
+  async function disableAutoMerge() {
+    const current = await call('GET', `${repo}/pulls/${pr.number}`)
+    if (!current.auto_merge) return
+    const { data, status } = await api('POST', '/graphql', {
+      query: DISABLE,
+      variables: { id: pr.node_id },
+    })
+    const error = data?.errors?.[0]?.message
+    if (error || status >= 300) {
+      throw new Error(`Could not turn off auto-merge: ${error ?? status}`)
+    }
+    console.log('Auto-merge is off.')
+  }
 
   // The workflows decide what "green" means, so a person merges those.
   async function changesWorkflows() {

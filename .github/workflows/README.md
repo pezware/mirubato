@@ -45,7 +45,7 @@ Since this is a **public repository**, all workflows are designed to:
 Configure in Settings → Secrets → Actions:
 
 - `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`: Pays for the agent review of features (`ci.yml`)
-- `MERGE_APP_PRIVATE_KEY`: Private key of the GitHub App that approves and merges (`auto-merge.yml`)
+- `MERGE_APP_PRIVATE_KEY`: Private key of the GitHub App that approves and merges (`auto-merge.yml`). Save it in the environment `auto-merge`, which admits only `main`, never as a repository secret
 - `MERGE_APP_CLIENT_ID` (a variable, not a secret): Client ID of the same app
 
 ## Manual Workflow Triggers

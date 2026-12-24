@@ -299,10 +299,20 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
 
+      # The platform package has the program itself, so no install script has to
+      # run. This step gets no secrets.
+      - name: Install Claude Code
+        if: steps.decide.outputs.needed == 'true'
+        run: |
+          npm install --silent --no-save --ignore-scripts --prefix "$RUNNER_TEMP/cli" \
+            "@anthropic-ai/claude-code-linux-x64@$CLI_VERSION"
+        env:
+          CLI_VERSION: '2.1.353'
+
       # The agent gets no GitHub token and only tools that read, because text in
-      # a pull request could try to steer it. It ignores settings from the
-      # checkout, where a pull request could add hooks. The platform package has
-      # the program itself, so no install script has to run.
+      # a pull request could try to steer it. They read only this checkout: the
+      # review is public, and /proc/self/environ holds the Claude token. It
+      # ignores settings from the checkout, where a pull request could add hooks.
       - name: Review
         id: review
         if: steps.decide.outputs.needed == 'true'
@@ -313,20 +323,28 @@ jobs:
           else
             unset CLAUDE_CODE_OAUTH_TOKEN
           fi
-          npm install --silent --no-save --ignore-scripts --prefix "$RUNNER_TEMP/cli" \
-            "@anthropic-ai/claude-code-linux-x64@$CLI_VERSION"
           "$RUNNER_TEMP/cli/node_modules/@anthropic-ai/claude-code-linux-x64/claude" \
             --print "$PROMPT" \
             --setting-sources user \
+            --strict-mcp-config \
             --tools "Read,Grep,Glob" \
-            --allowedTools "Read,Grep,Glob" \
+            --allowedTools "Read(./**),Grep(./**),Glob(./**)" \
             --output-format json \
             --json-schema "$SCHEMA" \
             < /dev/null > "$RUNNER_TEMP/review.json" \
-            || { jq -r '.result' "$RUNNER_TEMP/review.json"; exit 1; }
+            || failed=true
+          # GitHub hides secrets in logs but not in comments, so check here too
+          if grep -qF -e "${CLAUDE_CODE_OAUTH_TOKEN:-$ANTHROPIC_API_KEY}" "$RUNNER_TEMP/review.json" ||
+            grep -qE 'sk-ant-[A-Za-z0-9]+-[A-Za-z0-9_-]{20}' "$RUNNER_TEMP/review.json"; then
+            echo '::error::The review contains a credential, so it is not posted'
+            exit 1
+          fi
+          if [ -n "$failed" ]; then
+            jq -r '.result' "$RUNNER_TEMP/review.json"
+            exit 1
+          fi
           echo "review=$(jq -c '.structured_output' "$RUNNER_TEMP/review.json")" >> "$GITHUB_OUTPUT"
         env:
-          CLI_VERSION: '2.1.353'
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           PROMPT: |
