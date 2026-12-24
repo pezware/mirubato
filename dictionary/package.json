@@ -29,10 +29,10 @@
     "@hono/zod-openapi": "^0.19.10",
     "@hono/zod-validator": "^0.7.2",
     "@mirubato/workers-utils": "workspace:*",
-    "axios": "^1.20.0",
+    "axios": "^1.22.0",
     "drizzle-kit": "^0.31.4",
     "drizzle-orm": "^0.45.2",
-    "hono": "^4.13.16",
+    "hono": "^4.13.26",
     "jose": "^5.10.0",
     "nanoid": "^6.0.1",
     "zod": "^4.6.6"
