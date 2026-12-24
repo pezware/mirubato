@@ -1,9 +1,5 @@
 import axios, { type AxiosInstance, type AxiosError } from 'axios'
-import {
-  getOrCreateDeviceId,
-  generateIdempotencyKey,
-  generateDeterministicIdempotencyKey,
-} from '../utils/deviceId'
+import { getOrCreateDeviceId, generateIdempotencyKey } from '../utils/deviceId'
 
 // Determine API URL based on environment
 const getApiUrl = () => {
@@ -50,30 +46,11 @@ apiClient.interceptors.request.use(
 
       // Add idempotency key for sync operations and entry creation
       if (config.url && isIdempotentOperation(config.url)) {
-        // Use deterministic keys for sync operations so retries replay cached response
-        const useDeterministic =
-          config.url.includes('/api/sync/push') ||
-          config.url.includes('/api/sync/batch')
-
-        const idempotencyKey = useDeterministic
-          ? generateDeterministicIdempotencyKey(
-              config.method.toUpperCase(),
-              config.url,
-              config.data
-            )
-          : generateIdempotencyKey(
-              config.method.toUpperCase(),
-              config.url,
-              config.data
-            )
-        config.headers['X-Idempotency-Key'] = idempotencyKey
-
-        // Debug logging for sync operations
-        if (config.url.includes('/sync/') || config.url.includes('/logbook')) {
-          console.log(
-            `[API] Adding idempotency key: ${idempotencyKey} for ${config.method} ${config.url}`
-          )
-        }
+        config.headers['X-Idempotency-Key'] = generateIdempotencyKey(
+          config.method.toUpperCase(),
+          config.url,
+          config.data
+        )
       }
     }
 
@@ -84,15 +61,11 @@ apiClient.interceptors.request.use(
   }
 )
 
-// Helper function to determine if an operation needs idempotency protection
+// Helper function to determine if an operation needs idempotency protection.
+// Sync doesn't: sending the same records again changes nothing, and a replayed
+// answer would hide that another device changed them since.
 function isIdempotentOperation(url: string): boolean {
-  const idempotentPaths = [
-    '/api/sync/push',
-    '/api/sync/batch',
-    '/api/logbook',
-    '/api/goals',
-    '/api/repertoire',
-  ]
+  const idempotentPaths = ['/api/logbook', '/api/goals', '/api/repertoire']
 
   return idempotentPaths.some(path => url.includes(path))
 }

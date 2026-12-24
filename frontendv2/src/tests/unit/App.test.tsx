@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, Navigate } from 'react-router-dom'
 import App from '../../App'
 import { useAuthStore } from '../../stores/authStore'
+import { useLogbookStore } from '../../stores/logbookStore'
 
 // Mock the stores
 vi.mock('../../stores/authStore')
@@ -85,6 +86,22 @@ describe('App', () => {
       // refreshAuth is now called twice: once on mount and once from RouteChangeHandler
       expect(mockRefreshAuth).toHaveBeenCalledTimes(2)
     })
+  })
+
+  it('does not fetch everything again on every page change', async () => {
+    const push = vi
+      .spyOn(useLogbookStore.getState(), 'pushLocalEntriesToServer')
+      .mockResolvedValue({ pushed: 0, failed: 0 })
+    render(<App />)
+    await waitFor(() => expect(mockRefreshAuth).toHaveBeenCalledTimes(2))
+
+    act(() => {
+      window.history.pushState({}, '', '/about')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1))
+    expect(mockRefreshAuth).toHaveBeenCalledTimes(2)
+    window.history.pushState({}, '', '/')
   })
 
   it('should render home page at root path', () => {

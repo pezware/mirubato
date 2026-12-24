@@ -555,6 +555,42 @@ describe('WebSocketSync', () => {
       expect(syncRequest).toBeDefined()
       expect(syncRequest.lastSyncTime).toBe(lastSyncTime)
     })
+
+    it('continues after what a finished catch-up included, not after live events', async () => {
+      const connectPromise = webSocketSync.connect('user-123', 'token')
+      const mockWs = mockFactory.getLastInstance()
+      mockWs!.triggerOpen()
+      await connectPromise
+
+      const receive = (event: Partial<SyncEvent>) =>
+        mockWs!.triggerMessage(
+          JSON.stringify({ timestamp: new Date().toISOString(), ...event })
+        )
+      const lastSeq = () => localStorage.getItem('mirubato:lastSeq')
+
+      receive({ type: 'SYNC_RESPONSE', message: 'Sync complete', lastSeq: 5 })
+      expect(lastSeq()).toBe('5')
+      receive({ type: 'ENTRY_CREATED', seq: 9 })
+      receive({
+        type: 'SYNC_RESPONSE',
+        message: 'Mutation applied',
+        lastSeq: 10,
+      })
+      expect(lastSeq()).toBe('5')
+    })
+
+    it('catches up on every connection, also shortly after the last event', async () => {
+      localStorage.setItem('mirubato:lastSyncTime', new Date().toISOString())
+      localStorage.setItem('mirubato:lastSeq', '5')
+      const connectPromise = webSocketSync.connect('user-123', 'token')
+      const mockWs = mockFactory.getLastInstance()
+      mockWs!.triggerOpen()
+      await connectPromise
+
+      expect(mockWs!.getSentMessages()).toContainEqual(
+        expect.objectContaining({ type: 'SYNC_REQUEST', lastSeq: 5 })
+      )
+    })
   })
 
   describe('Error Handling', () => {

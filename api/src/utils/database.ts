@@ -116,9 +116,18 @@ export class DatabaseHelpers {
       return result
     } catch (error) {
       console.error('Error fetching sync data:', error)
-      // Return empty result set instead of throwing
-      return { results: [], success: true, meta: {} }
+      // An empty result would look like an account without data
+      throw error
     }
+  }
+
+  /** The highest sequence number of a user's records, deleted ones included. */
+  async getLastSeq(userId: string): Promise<number> {
+    const lastSeq = await this.db
+      .prepare('SELECT MAX(seq) AS seq FROM sync_data WHERE user_id = ?')
+      .bind(userId)
+      .first<number>('seq')
+    return lastSeq ?? 0
   }
 
   /**

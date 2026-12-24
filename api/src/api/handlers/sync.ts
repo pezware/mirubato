@@ -33,6 +33,9 @@ syncHandler.post('/pull', async c => {
   const db = new DatabaseHelpers(c.env.DB)
 
   try {
+    // Read first: a change after this is sent again, instead of being missed
+    const lastSeq = await db.getLastSeq(userId)
+
     // Get all user data
     const syncData = await db.getSyncData(userId)
 
@@ -99,6 +102,7 @@ syncHandler.post('/pull', async c => {
       planOccurrences,
       planTemplates,
       syncToken,
+      lastSeq,
       timestamp: new Date().toISOString(),
     })
   } catch {

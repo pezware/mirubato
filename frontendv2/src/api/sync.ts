@@ -6,11 +6,18 @@ export interface SyncData {
   goals: Goal[]
   syncToken: string
   timestamp: string
+  /** Everything up to this sequence number is included. */
+  lastSeq?: number
+}
+
+export interface EntryDeletion {
+  id: string
+  deletedAt: string
 }
 
 export interface SyncChanges {
   changes: {
-    entries: LogbookEntry[]
+    entries: Array<LogbookEntry | EntryDeletion>
     goals: Goal[]
   }
   lastSyncToken?: string
@@ -23,6 +30,12 @@ export interface SyncResult {
     entityId: string
     localVersion: number
     remoteVersion: number
+  }>
+  /** Copies that lost: to a newer edit, or to a deletion. */
+  rejected?: Array<{
+    entityId: string
+    entityType: string
+    reason: 'stale' | 'deleted'
   }>
 }
 

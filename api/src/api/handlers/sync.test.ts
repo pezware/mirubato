@@ -10,6 +10,7 @@ import type { D1Database } from '@cloudflare/workers-types'
 const mockDbInstance = {
   getSyncData: vi.fn(),
   getSyncMetadata: vi.fn(),
+  getLastSeq: vi.fn(),
   updateSyncMetadata: vi.fn(),
 }
 
@@ -74,6 +75,7 @@ describe('Sync Handlers', () => {
     vi.clearAllMocks()
     mockDbInstance.getSyncData.mockReset()
     mockDbInstance.getSyncMetadata.mockReset()
+    mockDbInstance.getLastSeq.mockReset()
     mockSaveSyncRecords.mockReset()
     mockDbInstance.updateSyncMetadata.mockReset()
 

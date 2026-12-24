@@ -324,16 +324,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           planningStore.setLocalMode(false)
         }
 
-        // Push local entries to server before WebSocket sync
+        // Sync the logbook before the live connection starts
         // This ensures local-first data is preserved
-        if (logbookStore.pushLocalEntriesToServer) {
+        if (logbookStore.syncWithServer) {
           try {
-            const pushResult = await logbookStore.pushLocalEntriesToServer()
+            const pushResult = await logbookStore.syncWithServer()
             console.log(
               `📤 Pushed ${pushResult.pushed} local entries to server (${pushResult.failed} failed)`
             )
           } catch (error) {
-            console.warn('Failed to push local entries to server:', error)
+            console.warn('Failed to sync the logbook:', error)
             // Continue - this shouldn't block authentication
           }
         }
@@ -443,15 +443,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             )
           }
 
-          // Push local entries to server before WebSocket sync
-          if (logbookStore.pushLocalEntriesToServer) {
+          // Sync the logbook before the live connection starts
+          if (logbookStore.syncWithServer) {
             try {
-              const pushResult = await logbookStore.pushLocalEntriesToServer()
+              const pushResult = await logbookStore.syncWithServer()
               console.log(
                 `📤 Pushed ${pushResult.pushed} local entries to server (${pushResult.failed} failed)`
               )
             } catch (error) {
-              console.warn('Failed to push local entries to server:', error)
+              console.warn('Failed to sync the logbook:', error)
             }
           }
 
@@ -698,10 +698,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           refreshPromise: null,
         })
 
-        // Clear lastSyncTime to force full sync on WebSocket connection
-        localStorage.removeItem('mirubato:lastSyncTime')
-        localStorage.removeItem('mirubato:lastSeq')
-
         // Set to online mode when authenticated
         try {
           // Defensive store access
@@ -729,16 +725,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             planningStore.setLocalMode(false)
           }
 
-          // Push local entries to server before WebSocket sync
+          // Sync the logbook before the live connection starts
           // This ensures local-first data is preserved
-          if (logbookStore.pushLocalEntriesToServer) {
+          if (logbookStore.syncWithServer) {
             try {
-              const pushResult = await logbookStore.pushLocalEntriesToServer()
+              const pushResult = await logbookStore.syncWithServer()
               console.log(
                 `📤 Pushed ${pushResult.pushed} local entries to server (${pushResult.failed} failed)`
               )
             } catch (error) {
-              console.warn('Failed to push local entries to server:', error)
+              console.warn('Failed to sync the logbook:', error)
               // Continue - this shouldn't block authentication
             }
           }

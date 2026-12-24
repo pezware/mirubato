@@ -21,6 +21,7 @@ import {
   Button,
 } from '../ui'
 import { useAuthStore } from '../../stores/authStore'
+import { nextEditTime } from '@mirubato/utils'
 import { useLogbookStore } from '../../stores/logbookStore'
 import { useRepertoireStore } from '../../stores/repertoireStore'
 import { usePlanningStore } from '../../stores/planningStore'
@@ -299,9 +300,10 @@ export function DataTab() {
           []
         )
         const existingIds = new Set(existingEntries.map(e => e.id))
-        const newEntries = importPreview.logbook.filter(
-          e => !existingIds.has(e.id)
-        )
+        const newEntries = importPreview.logbook
+          .filter(e => !existingIds.has(e.id))
+          // Newer than a deletion, so that deleted entries can be restored
+          .map(e => ({ ...e, updatedAt: nextEditTime({ ...e }) }))
         const mergedEntries = [...existingEntries, ...newEntries]
         localStorage.setItem(
           'mirubato:logbook:entries',
@@ -378,21 +380,18 @@ export function DataTab() {
       // If user is logged in, sync imported data to server
       if (isAuthenticated && localStorage.getItem('auth-token')) {
         try {
-          const allEntries = safeParseJson<LogbookEntry[]>(
-            'mirubato:logbook:entries',
-            []
-          )
           const allGoals = safeParseJson<LogbookGoal[]>(
             'mirubato:logbook:goals',
             []
           )
-
-          await syncApi.push({
-            changes: {
-              entries: allEntries,
-              goals: allGoals,
-            },
+          useLogbookStore.setState({
+            goalsMap: new Map(allGoals.map(goal => [goal.id, goal])),
+            goals: allGoals,
           })
+          const { loadEntries, syncWithServer } = useLogbookStore.getState()
+          await loadEntries()
+          const { failed } = await syncWithServer()
+          if (failed > 0) throw new Error(`${failed} records were refused`)
         } catch (syncError) {
           console.warn('Could not sync imported data to server:', syncError)
           showToast(

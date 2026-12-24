@@ -1,4 +1,4 @@
-import { useEffect, lazy, Suspense } from 'react'
+import { useEffect, useRef, lazy, Suspense } from 'react'
 import {
   BrowserRouter as Router,
   Routes,
@@ -41,14 +41,27 @@ const PageLoader = () => (
   </div>
 )
 
+// A page change fetches everything again only if this long has passed
+const REFRESH_INTERVAL = 5 * 60_000
+
 // Component to handle route changes and refresh auth status
 function RouteChangeHandler({ children }: { children: React.ReactNode }) {
   const location = useLocation()
   const { refreshAuth } = useAuthStore()
 
+  const lastRefresh = useRef(0)
+
   useEffect(() => {
-    // Refresh auth status on route change to ensure UI is in sync
-    refreshAuth()
+    if (Date.now() - lastRefresh.current > REFRESH_INTERVAL) {
+      lastRefresh.current = Date.now()
+      refreshAuth()
+      return
+    }
+    // Send what could not be sent before, if there is anything
+    useLogbookStore
+      .getState()
+      .pushLocalEntriesToServer()
+      .catch(error => console.warn('Could not send changes yet:', error))
   }, [location.pathname, refreshAuth])
 
   return <>{children}</>

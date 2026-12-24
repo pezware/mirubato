@@ -232,43 +232,18 @@ export class WebSocketSync {
         // Start heartbeat
         this.startHeartbeat()
 
-        // Check if we need to sync based on last sync time
+        // Catch up on what other devices changed since the last sequence number
         const lastSyncTime = this.getLastSyncTime()
-        const lastSyncDate = new Date(lastSyncTime)
-        const timeSinceLastSync = Date.now() - lastSyncDate.getTime()
-        const thirtySeconds = 30 * 1000
+        const timeSinceLastSync = Date.now() - Date.parse(lastSyncTime)
         const lastSeq = this.getLastSeq()
-
-        // Only send SYNC_REQUEST if:
-        // 1. Last sync was more than 30 seconds ago, OR
-        // 2. Last sync time appears invalid or from the future (clock skew), OR
-        // 3. We have offline queued events
-        if (
-          Number.isNaN(timeSinceLastSync) ||
-          timeSinceLastSync < 0 ||
-          timeSinceLastSync > thirtySeconds ||
-          this.offlineQueue.length > 0
-        ) {
-          this.log(
-            `📊 Sending SYNC_REQUEST (last sync: ${Math.round(timeSinceLastSync / 1000)}s ago, lastSeq=${lastSeq})`
-          )
-          const payload: SyncEvent = {
-            type: 'SYNC_REQUEST',
-            timestamp: new Date().toISOString(),
-          }
+        this.log(`📊 Sending SYNC_REQUEST (lastSeq=${lastSeq})`)
+        this.send({
+          type: 'SYNC_REQUEST',
+          timestamp: new Date().toISOString(),
           // Only include lastSyncTime if valid and not from the future
-          if (!Number.isNaN(timeSinceLastSync) && timeSinceLastSync >= 0) {
-            payload.lastSyncTime = lastSyncTime
-          }
-          if (lastSeq > 0) {
-            payload.lastSeq = lastSeq
-          }
-          this.send(payload)
-        } else {
-          this.log(
-            `⏸️ Skipping SYNC_REQUEST (synced ${Math.round(timeSinceLastSync / 1000)}s ago, lastSeq=${lastSeq})`
-          )
-        }
+          ...(timeSinceLastSync >= 0 && { lastSyncTime }),
+          ...(lastSeq > 0 && { lastSeq }),
+        })
 
         // Send queued offline events
         this.flushOfflineQueue()
@@ -480,23 +455,19 @@ export class WebSocketSync {
     localStorage.setItem(LAST_SEQ_KEY, String(seq))
   }
 
+  /**
+   * Only the answer that ends a catch-up says that everything up to its number
+   * was received. A live event has its own number, but changes with a lower one
+   * can still be missing, for example while this device was disconnected.
+   */
   private maybeUpdateLastSeq(event: SyncEvent): void {
-    const candidates: number[] = []
-
-    if (typeof event.seq === 'number' && Number.isFinite(event.seq)) {
-      candidates.push(event.seq)
+    if (
+      event.type === 'SYNC_RESPONSE' &&
+      event.message !== 'Mutation applied' &&
+      typeof event.lastSeq === 'number'
+    ) {
+      this.setLastSeq(event.lastSeq)
     }
-
-    if (typeof event.lastSeq === 'number' && Number.isFinite(event.lastSeq)) {
-      candidates.push(event.lastSeq)
-    }
-
-    if (candidates.length === 0) {
-      return
-    }
-
-    const highest = Math.max(...candidates)
-    this.setLastSeq(highest)
   }
 
   // --- Offline queue persistence helpers ---

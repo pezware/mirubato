@@ -103,7 +103,7 @@ describe('sync safety on a real D1 database', () => {
   const push = (changes: Json, db = database.db) =>
     request<PushResponse>(syncHandler, '/push', { changes }, { db })
   const pull = () =>
-    request<{ entries: Json[]; practicePlans: Json[] }>(
+    request<{ entries: Json[]; practicePlans: Json[]; lastSeq: number }>(
       syncHandler,
       '/pull',
       {}
@@ -388,6 +388,57 @@ describe('sync safety on a real D1 database', () => {
     const { entries } = await pull()
     expect(entries.map(e => e.id).sort()).toEqual(['a', 'b', 'c', 'e1'])
     expect(entries.find(e => e.id === 'e1')?.notes).toBe(`notes at ${T3}`)
+  })
+
+  it('tells a device from where to continue after it fetched everything', async () => {
+    expect((await pull()).lastSeq).toBe(0)
+    await push({ entries: [entry('e1', T1), entry('e2', T1)] })
+    await push({ entries: [{ id: 'e2', deletedAt: T2 }] })
+
+    expect((await pull()).lastSeq).toBe(
+      Math.max(...(await rows()).map(row => row.seq))
+    )
+  })
+
+  it('lists pieces with the practice of entries that still exist', async () => {
+    const played = (id: string, scoreId: string, extra: Json = {}) =>
+      entry(id, T1, { scoreId, ...extra })
+    await push({
+      entries: [
+        played('e1', 'nocturne-chopin'),
+        played('e2', 'nocturne-chopin', { duration: 15, timestamp: T2 }),
+        played('e3', 'nocturne-chopin'),
+        played('e4', 'nocturne-chopin', { type: 'status_change' }),
+        played('e5', 'gigue-bach'),
+      ],
+    })
+    await push({ entries: [{ id: 'e3', deletedAt: T2 }] })
+    await database.db.batch(
+      ['nocturne-chopin', 'etude-czerny'].map((scoreId, index) =>
+        database.db
+          .prepare(
+            `INSERT INTO user_repertoire (id, user_id, score_id, created_at, updated_at)
+             VALUES (?, ?, ?, 0, ?)`
+          )
+          .bind(`r${index}`, TEST_USER_ID, scoreId, index)
+      )
+    )
+
+    const response = await repertoireHandler.request(
+      '/',
+      {},
+      { DB: database.db, ENVIRONMENT: 'test' }
+    )
+    const { items } = (await response.json()) as { items: Json[] }
+    expect(items).toMatchObject([
+      { scoreId: 'etude-czerny', practiceCount: 0, totalPracticeTime: 0 },
+      {
+        scoreId: 'nocturne-chopin',
+        practiceCount: 2,
+        totalPracticeTime: 45,
+        lastPracticed: Date.parse(T2),
+      },
+    ])
   })
 
   describe('edits made on the server', () => {
