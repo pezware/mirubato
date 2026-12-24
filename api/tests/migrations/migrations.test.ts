@@ -72,6 +72,14 @@ async function describeSchema(db: D1Database) {
       foreignKeys: isTable
         ? await rows(db, `PRAGMA foreign_key_list("${name}")`)
         : [],
+      uniqueKeys: isTable
+        ? await rows(
+            db,
+            `SELECT il.name, il."unique", il.origin, ii.name AS col
+            FROM pragma_index_list('${name}') il, pragma_index_info(il.name) ii
+            ORDER BY il.name, ii.seqno`
+          )
+        : [],
       checks: isTable ? String(sql).match(/CHECK \(.*?\)+/g) : [],
       definition: isTable
         ? null

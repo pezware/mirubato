@@ -60,7 +60,7 @@ wrangler d1 migrations create DB "add_normalized_id_column"
 
 ## Applying Migrations
 
-**Environment Progression**:
+**Environment Progression** (in `api/` or `scores/`):
 
 ```bash
 # 1. Local (Miniflare/SQLite)

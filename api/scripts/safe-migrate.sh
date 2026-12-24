@@ -88,6 +88,8 @@ fi
 print_info "🚀 Starting safe migration for $ENVIRONMENT environment"
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# Find wrangler and tsx also when this script is not started through pnpm
+export PATH="$PATH:$PWD/node_modules/.bin"
 
 # Stop before touching anything if old migrations would run again
 print_step "Checking migration history..."
@@ -163,6 +165,7 @@ done
 if [ $FAILED_CHECKS -gt 0 ]; then
     print_error "⚠️  Database integrity check failed! Some tables are not accessible."
     print_warn "Consider restoring from backup if this is unexpected."
+    exit 1
 else
     print_info "✓ Database integrity check passed"
 fi
