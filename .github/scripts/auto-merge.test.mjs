@@ -2,14 +2,17 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { REQUIRED_CHECKS, run } from './auto-merge.mjs'
 
+const alice = { login: 'alice', type: 'User' }
+const claude = { login: 'claude[bot]', type: 'Bot' }
+
 const event = (action = 'opened') => ({
   action,
   repository: { full_name: 'pezware/mirubato', owner: { login: 'pezware' } },
-  sender: { login: 'alice' },
+  sender: alice,
   pull_request: {
     number: 7,
     node_id: 'PR_7',
-    user: { login: 'alice' },
+    user: alice,
     head: { sha: 'abc' },
     base: { ref: 'main' },
   },
@@ -63,9 +66,34 @@ test('author outside the organization: does nothing', async () => {
   assert.deepEqual(calls, [])
 })
 
+test('Claude Code app: treated like a member', async () => {
+  const { api, calls } = github()
+  const fromClaude = { ...event(), sender: claude }
+  fromClaude.pull_request.user = claude
+  await run(fromClaude, api)
+  assert.deepEqual(calls, ['enable', 'reviews'])
+})
+
+test('other bots and Claude look-alikes: does nothing', async () => {
+  for (const user of [
+    { login: 'dependabot[bot]', type: 'Bot' },
+    { login: 'claude', type: 'User' },
+    { login: 'claude[bot]', type: 'User' },
+  ]) {
+    const { api, calls } = github()
+    const other = event()
+    other.pull_request.user = user
+    await run(other, api)
+    assert.deepEqual(calls, [])
+  }
+})
+
 test('push by a non-member to a member pull request: does nothing', async () => {
   const { api, calls } = github()
-  await run({ ...event('synchronize'), sender: { login: 'mallory' } }, api)
+  await run(
+    { ...event('synchronize'), sender: { login: 'mallory', type: 'User' } },
+    api
+  )
   assert.deepEqual(calls, [])
 })
 

@@ -1,4 +1,4 @@
-// Approves pull requests from organization members and turns on GitHub's
+// Approves pull requests from organization members and Claude Code, and turns on GitHub's
 // auto-merge, which then waits for every check that main requires.
 // Run by auto-merge.yml, always from the version of this file on main.
 import { readFile } from 'node:fs/promises'
@@ -25,10 +25,12 @@ export async function run(event, api) {
     return response.data
   }
 
-  for (const login of new Set([pr.user.login, sender.login])) {
+  for (const { login, type } of [pr.user, sender]) {
+    // GitHub reserves the "[bot]" ending for apps, so nobody can take this name
+    if (login === 'claude[bot]' && type === 'Bot') continue
     const path = `/orgs/${repository.owner.login}/members/${login}`
     const { status } = await api('GET', path)
-    if (status === 404) {
+    if (type !== 'User' || status === 404) {
       console.log(`${login} is not a member, so a person has to approve.`)
       return
     }
@@ -69,7 +71,7 @@ export async function run(event, api) {
   await call('POST', `${repo}/pulls/${pr.number}/reviews`, {
     commit_id: sha,
     event: 'APPROVE',
-    body: 'Approved automatically: the author is a member of the organization.',
+    body: 'Approved automatically: the author is a member of the organization or Claude Code.',
   })
   console.log('Approved.')
 

@@ -8,6 +8,7 @@
 - **Purpose**: Lint, type check, and test code
 - **Jobs**: ESLint, Prettier, TypeScript checks, unit and E2E tests, builds
 - **Staging Check**: Waits for the five Cloudflare staging builds, then checks that staging answers
+- **Agent Review**: A fresh agent reviews every feature (`feat:`, or a title without a known type) on each push; blocking findings fail it
 - **CI Success**: Sums up all jobs; this is the check that `main` requires
 
 ### 2. Deploy Dashboard (`deploy-dashboard.yml`)
@@ -25,8 +26,8 @@
 ### 4. Auto-merge (`auto-merge.yml`)
 
 - **Trigger**: Pull requests to main
-- **Purpose**: Approve pull requests from organization members and turn on auto-merge
-- **Left for a person**: Drafts, forks, bots, authors outside the organization, and merging changes to `.github/`
+- **Purpose**: Approve pull requests from organization members and Claude Code and turn on auto-merge
+- **Left for a person**: Drafts, forks, other bots, authors outside the organization, and merging changes to `.github/`
 - **To hold a pull request back**: Keep it a draft, or click "Disable auto-merge"
 - **Needs**: "Allow auto-merge" on, and `CI Success` and `CodeQL` required on main. It stops with an error if they are not required
 
@@ -43,6 +44,7 @@ Since this is a **public repository**, all workflows are designed to:
 
 Configure in Settings → Secrets → Actions:
 
+- `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`: Pays for the agent review of features (`ci.yml`)
 - `MERGE_APP_PRIVATE_KEY`: Private key of the GitHub App that approves and merges (`auto-merge.yml`)
 - `MERGE_APP_CLIENT_ID` (a variable, not a secret): Client ID of the same app
 

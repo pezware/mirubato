@@ -1,8 +1,8 @@
 name: Auto-merge
 
-# Approves pull requests from organization members and turns on auto-merge.
-# GitHub merges once every check that main requires is green. Pull requests from
-# forks, bots and non-members are left for a person.
+# Approves pull requests from organization members and Claude Code and turns on
+# auto-merge. GitHub merges once every check that main requires is green. Pull
+# requests from forks, other bots and non-members are left for a person.
 #
 # SECURITY: pull_request_target runs this file and the script as they are on
 # main, so a pull request cannot change its own rules. Never check out or run
@@ -24,7 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     if: |
       !github.event.pull_request.draft &&
-      github.event.pull_request.user.type == 'User' &&
+      (github.event.pull_request.user.type == 'User' ||
+      github.event.pull_request.user.login == 'claude[bot]') &&
       github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - uses: actions/checkout@v6.0.2
