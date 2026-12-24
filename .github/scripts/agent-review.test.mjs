@@ -1,24 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isFeature, report } from './agent-review.mjs'
-
-test('a feature by title or by any commit needs a review', () => {
-  assert.equal(isFeature('feat: add timer', []), true)
-  assert.equal(isFeature('feat(logbook)!: add timer', []), true)
-  assert.equal(isFeature('fix: timer', ['fix: a', 'feat(api): b']), true)
-})
-
-test('a title without a known type counts as a feature', () => {
-  for (const title of ['Add timer', 'feature: timer', 'wip: timer', 'fixes']) {
-    assert.equal(isFeature(title, []), true)
-  }
-})
-
-test('other types do not need a review', () => {
-  for (const title of ['fix(deps): bump x', 'chore: y', 'docs: z', 'ci: w']) {
-    assert.equal(isFeature(title, ['fix: a', 'Merge branch main']), false)
-  }
-})
+import { report } from './agent-review.mjs'
 
 const finding = {
   severity: 'blocking',

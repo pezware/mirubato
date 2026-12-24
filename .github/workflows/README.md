@@ -8,7 +8,7 @@
 - **Purpose**: Lint, type check, and test code
 - **Jobs**: ESLint, Prettier, TypeScript checks, unit and E2E tests, builds
 - **Staging Check**: Waits for the five Cloudflare staging builds, then checks that staging answers
-- **Agent Review**: A fresh agent reviews every feature (`feat:`, or a title without a known type) on each push; blocking findings fail it
+- **Agent Review**: A fresh agent reviews every pull request on each push, except from forks and Dependabot; blocking findings fail it
 - **CI Success**: Sums up all jobs; this is the check that `main` requires
 
 ### 2. Deploy Dashboard (`deploy-dashboard.yml`)
@@ -44,7 +44,7 @@ Since this is a **public repository**, all workflows are designed to:
 
 Configure in Settings → Secrets → Actions:
 
-- `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`: Pays for the agent review of features (`ci.yml`)
+- `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`: Pays for the agent review (`ci.yml`)
 - `MERGE_APP_CLIENT_ID` (a variable, not a secret): Client ID of the GitHub App that approves and merges (`auto-merge.yml`)
 
 The app has no stored key. Its workload federation policy trusts only `auto-merge.yml` on `main`, for the event `pull_request_target`. The job runs in the environment `auto-merge`, which admits only `main`.

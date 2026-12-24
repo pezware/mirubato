@@ -263,8 +263,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 
-  # A fresh agent that didn't write the change reviews every feature. Forks get
-  # no secrets, so it can't run there; those need a person's approval anyway.
+  # A fresh agent that didn't write the change reviews every pull request.
+  # Forks and Dependabot get no secrets, so it can't run there; those need a
+  # person's approval anyway.
   agent-review:
     name: Agent Review
     runs-on: ubuntu-latest
@@ -278,22 +279,13 @@ jobs:
       pull-requests: write
     env:
       PR_NUMBER: ${{ github.event.pull_request.number }}
-      PR_TITLE: ${{ github.event.pull_request.title }}
     steps:
       - uses: actions/checkout@v6.0.2
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Decide whether this is a feature
-        id: decide
-        run: node .github/scripts/agent-review.mjs decide
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          HAS_KEY: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
-
       - name: Collect the change
-        if: steps.decide.outputs.needed == 'true'
         run: git diff "$BASE...$HEAD" -- . ':!pnpm-lock.yaml' > review.diff
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -302,7 +294,6 @@ jobs:
       # The platform package has the program itself, so no install script has to
       # run. This step gets no secrets.
       - name: Install Claude Code
-        if: steps.decide.outputs.needed == 'true'
         run: |
           npm install --silent --no-save --ignore-scripts --prefix "$RUNNER_TEMP/cli" \
             "@anthropic-ai/claude-code-linux-x64@$CLI_VERSION"
@@ -315,8 +306,11 @@ jobs:
       # ignores settings from the checkout, where a pull request could add hooks.
       - name: Review
         id: review
-        if: steps.decide.outputs.needed == 'true'
         run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN$ANTHROPIC_API_KEY" ]; then
+            echo '::error::Reviews need the secret CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY'
+            exit 1
+          fi
           # The CLI would prefer the API key, so pass it only without a token
           if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
             unset ANTHROPIC_API_KEY
@@ -370,8 +364,7 @@ jobs:
             "problem":{"type":"string"}}}}}}
 
       - name: Post the review
-        if: steps.decide.outputs.needed == 'true'
-        run: node .github/scripts/agent-review.mjs report
+        run: node .github/scripts/agent-review.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
           REVIEW: ${{ steps.review.outputs.review }}
