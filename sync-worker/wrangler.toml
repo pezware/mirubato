@@ -5,6 +5,9 @@ compatibility_date = "2025-08-21"
 compatibility_flags = ["nodejs_compat"]
 account_id = "1362434665780520e89f9f06b1057d24"
 
+# Production environment configuration (default)
+workers_dev = false
+
 # No build command needed - wrangler handles TypeScript directly
 
 # Durable Objects configuration
@@ -12,13 +15,12 @@ account_id = "1362434665780520e89f9f06b1057d24"
 name = "SYNC_COORDINATOR"
 class_name = "SyncCoordinator"
 
-# Migration for existing Durable Objects (if any)
-[[migrations]]
-tag = "v1"
-new_classes = ["SyncCoordinator"]
-
-# Production environment configuration (default)
-workers_dev = false
+# SyncCoordinator was created on the key-value storage backend, which can't be
+# changed in place. Named environments inherit this. A Worker deployed with
+# `exports` can never go back to `[[migrations]]`.
+[exports.SyncCoordinator]
+type = "durable-object"
+storage = "legacy-kv"
 
 [vars]
 ENVIRONMENT = "production"
