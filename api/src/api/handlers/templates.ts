@@ -3,6 +3,7 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { nanoid } from 'nanoid'
 import { authMiddleware, validateBody, type Variables } from '../middleware'
 import { saveSyncRecords } from '../../utils/syncStore'
+import { editTimeAfter } from '@mirubato/utils'
 import type { Env } from '../../index'
 import {
   PlanOccurrenceSchema,
@@ -310,7 +311,7 @@ templatesHandler.post(
         'SELECT * FROM sync_data WHERE entity_type = ? AND entity_id = ? AND deleted_at IS NULL'
       )
         .bind('plan_template', templateId)
-        .first<{ data: string }>()
+        .first<{ data: string; user_id: string; updated_at: string }>()
 
       if (!templateRecord) {
         return c.json({ error: 'Template not found' }, 404)
@@ -451,11 +452,11 @@ templatesHandler.post(
         const updatedTemplate = {
           ...template,
           adoptionCount: (template.adoptionCount || 0) + 1,
-          updatedAt: now,
+          updatedAt: editTimeAfter(templateData, templateRecord.updated_at),
         }
         await saveSyncRecords(
           c.env.DB,
-          template.authorId, // Update in author's namespace
+          templateRecord.user_id, // Update in the owner's namespace
           [
             {
               entityType: 'plan_template',

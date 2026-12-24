@@ -198,12 +198,22 @@ describe('sync safety on a real D1 database', () => {
       expect((await pull()).entries).toHaveLength(1)
     })
 
-    it('holds when the deleting device has a slow clock', async () => {
+    it('holds when the clock of the deleting device is a little slow', async () => {
       await push({ entries: [entry('e1', T2)] })
-      await remove('e1', T1)
+      await remove('e1', '2026-01-01T11:58:00.000Z')
       await push({ entries: [entry('e1', T2)] })
 
       expect((await pull()).entries).toEqual([])
+    })
+
+    it('does not delete an entry that was edited well after the deletion', async () => {
+      await push({ entries: [entry('e1', T3)] })
+      const result = await remove('e1', T1)
+
+      expect((await pull()).entries).toHaveLength(1)
+      expect(result.rejected).toEqual([
+        { entityId: 'e1', entityType: 'logbook_entry', reason: 'stale' },
+      ])
     })
 
     it('reads the date format of deletions made by the sync service', async () => {
@@ -240,7 +250,40 @@ describe('sync safety on a real D1 database', () => {
     })
   })
 
+  it('lets others edit an entry from a device whose clock runs ahead', async () => {
+    const fast = entry('e1', new Date(Date.now() + 86_400_000).toISOString())
+    const now = () => new Date().toISOString()
+    await push({ entries: [fast] })
+    await push({ entries: [entry('e1', now(), { notes: 'correct clock' })] })
+    // The device sends its own copy again
+    await push({ entries: [fast] })
+    expect((await pull()).entries[0].notes).toBe('correct clock')
+
+    await push({ entries: [{ id: 'e1', deletedAt: now() }] })
+    await push({ entries: [fast] })
+    expect((await pull()).entries).toEqual([])
+  })
+
   describe('content', () => {
+    it('accepts entries without an instrument, such as status changes', async () => {
+      const change = entry('e1', T1, { type: 'status_change' })
+      delete change.instrument
+      await push({
+        entries: [change, { ...change, id: 'e2', instrument: null }],
+      })
+      expect((await pull()).entries).toHaveLength(2)
+    })
+
+    it('does not refuse a whole push for one bad optional field', async () => {
+      await push({
+        entries: [
+          entry('e1', T1, { scoreId: 5, autoTracked: 'yes' }),
+          entry('e2', T1),
+        ],
+      })
+      expect((await pull()).entries).toHaveLength(2)
+    })
+
     it('stores every field the app sends', async () => {
       const sent = entry('e1', T1, {
         scoreId: 'score_abc',
@@ -381,6 +424,60 @@ describe('sync safety on a real D1 database', () => {
       const [stored] = (await pull()).entries
       expect(stored.scoreId).toBeUndefined()
       expect(stored.scoreTitle).toBe('Nocturne')
+    })
+
+    /** Runs `change` after the handler read the entries, before it saves. */
+    const interleave = (change: () => Promise<unknown>) => {
+      let done = false
+      return new Proxy(database.db, {
+        get(target, property) {
+          if (property === 'batch') {
+            return async (statements: Parameters<typeof target.batch>[0]) => {
+              if (!done) {
+                done = true
+                await change()
+              }
+              return target.batch(statements)
+            }
+          }
+          const value = Reflect.get(target, property)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      })
+    }
+    const rename = (db = database.db) =>
+      request<{ updatedCount: number }>(
+        piecesHandler as unknown as typeof syncHandler,
+        '/update-name',
+        { oldPiece: { title: 'Nocturne' }, newPiece: { title: 'Ballade' } },
+        { method: 'PUT', db }
+      )
+
+    it('does not overwrite an edit that arrives during a rename', async () => {
+      await push({ entries: [entry('e1', T1)] })
+      const result = await rename(
+        interleave(() => push({ entries: [entry('e1', T2)] }))
+      )
+
+      expect((await pull()).entries[0].notes).toBe(`notes at ${T2}`)
+      expect(result.updatedCount).toBe(0)
+    })
+
+    it('does not restore an entry that is deleted during a rename', async () => {
+      await push({ entries: [entry('e1', T1)] })
+      await rename(
+        interleave(() => push({ entries: [{ id: 'e1', deletedAt: T2 }] }))
+      )
+
+      expect((await pull()).entries).toEqual([])
+    })
+
+    it('does not make a later edit from a slow clock look old', async () => {
+      await push({ entries: [entry('e1', T1)] })
+      await rename()
+      await push({ entries: [entry('e1', T2)] })
+
+      expect((await pull()).entries[0].notes).toBe(`notes at ${T2}`)
     })
   })
 })

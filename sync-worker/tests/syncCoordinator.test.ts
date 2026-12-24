@@ -170,6 +170,45 @@ describe('SyncCoordinator on a real D1 database', () => {
     expect(laptop.received).toMatchObject([{ type: 'ENTRY_CREATED' }])
   })
 
+  it('keeps an entry that was edited well after the deletion', async () => {
+    const [phone, laptop] = [connect('phone'), connect('laptop')]
+    await phone.send({ type: 'ENTRY_CREATED', entry: entry('e1', T3) })
+    phone.received.length = 0
+    await laptop.send({ type: 'ENTRY_DELETED', entryId: 'e1', timestamp: T1 })
+
+    expect((await stored())[0].deleted_at).toBeNull()
+    expect(phone.received).toEqual([])
+    expect(laptop.received.at(-1)).toMatchObject({
+      type: 'ENTRY_UPDATED',
+      entry: { id: 'e1' },
+    })
+  })
+
+  it('passes on the corrected time of an edit from a fast clock', async () => {
+    const [phone, laptop] = [connect('phone'), connect('laptop')]
+    const future = new Date(Date.now() + 86_400_000).toISOString()
+    await phone.send({ type: 'ENTRY_CREATED', entry: entry('e1', future) })
+
+    const [event] = laptop.received as Array<{ entry: Json }>
+    expect(event.entry.updatedAt).toBe((await stored())[0].data.updatedAt)
+    expect(Date.parse(event.entry.updatedAt as string)).toBeLessThanOrEqual(
+      Date.now()
+    )
+    expect(event.entry).not.toHaveProperty('clockFix')
+  })
+
+  it('handles messages in the order in which they were sent', async () => {
+    const phone = connect('phone')
+    await Promise.all([
+      phone.send({ type: 'ENTRY_CREATED', entry: entry('e1', T1) }),
+      phone.send({ type: 'ENTRY_DELETED', entryId: 'e1', timestamp: T2 }),
+    ])
+
+    const rows = await stored()
+    expect(rows).toHaveLength(1)
+    expect(rows[0].deleted_at).toBe(T2)
+  })
+
   it('lets a removed piece be added again, but not from an older copy', async () => {
     const phone = connect('phone')
     await phone.send({ type: 'PIECE_ADDED', piece: piece('first', T1) })

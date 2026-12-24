@@ -105,6 +105,7 @@ export class SyncCoordinator implements DurableObject {
   private storage: DurableObjectStorage
   private env: SyncWorkerEnv
   private coordinatorUserId: string | null = null
+  private queues = new Map<string, Promise<void>>()
 
   constructor(state: DurableObjectState, env: SyncWorkerEnv) {
     this.storage = state.storage
@@ -132,7 +133,7 @@ export class SyncCoordinator implements DurableObject {
     for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt++) {
       const row = await this.env.DB.prepare(
         `
-        SELECT id, data, deleted_at, version, seq FROM sync_data
+        SELECT id, data, deleted_at, version, seq, updated_at FROM sync_data
         WHERE user_id = ? AND entity_type = ? AND entity_id = ?
       `
       )
@@ -143,10 +144,15 @@ export class SyncCoordinator implements DurableObject {
           deleted_at: string | null
           version: number | null
           seq: number | null
+          updated_at: string | null
         }>()
       const storedData: SyncRecordData = row ? this.parseStored(row.data) : {}
       const decision = decideSync(
-        row && { data: storedData, deletedAt: row.deleted_at },
+        row && {
+          data: storedData,
+          deletedAt: row.deleted_at,
+          savedAt: row.updated_at,
+        },
         data
       )
 
@@ -163,7 +169,7 @@ export class SyncCoordinator implements DurableObject {
         JSON.stringify(newData),
         await this.calculateChecksum(newData),
         typeof data.device_id === 'string' ? data.device_id : 'sync-worker',
-        decision.action === 'delete' ? String(data.deletedAt) : null,
+        decision.action === 'delete' ? decision.deletedAt : null,
       ]
 
       // One transaction: nobody sees the sequence number without the row
@@ -342,7 +348,20 @@ export class SyncCoordinator implements DurableObject {
     })
   }
 
-  private async handleMessage(clientId: string, data: string): Promise<void> {
+  /** One device's messages in turn, so a deletion can't overtake its entry. */
+  private handleMessage(clientId: string, data: string): Promise<void> {
+    const previous = this.queues.get(clientId) ?? Promise.resolve()
+    const current = previous
+      .catch(() => {})
+      .then(() => this.processMessage(clientId, data))
+      .finally(() => {
+        if (this.queues.get(clientId) === current) this.queues.delete(clientId)
+      })
+    this.queues.set(clientId, current)
+    return current
+  }
+
+  private async processMessage(clientId: string, data: string): Promise<void> {
     const client = this.clients.get(clientId)
     if (!client) {
       console.warn(`⚠️ Message from unknown client: ${clientId}`)
@@ -733,6 +752,10 @@ export class SyncCoordinator implements DurableObject {
       this.sendStoredEntry(senderId, event, result)
       return
     }
+    if (result && event.entry) {
+      // Its edit time can have been corrected
+      event.entry = sanitizeEntry(result.data) ?? event.entry
+    }
     const sequence = result?.seq
 
     // Normalize event timestamp to server time to avoid client clock skew issues
@@ -859,6 +882,12 @@ export class SyncCoordinator implements DurableObject {
     }
 
     if (isRejected(result)) return
+    if (
+      result &&
+      (event.type === 'PIECE_ADDED' || event.type === 'PIECE_UPDATED')
+    ) {
+      event.piece = sanitizeRepertoireItem(result.data) ?? event.piece
+    }
     const sequence = result?.seq
 
     // Normalize event timestamp to server time to avoid client clock skew issues
@@ -1097,33 +1126,36 @@ export class SyncCoordinator implements DurableObject {
 
     const sequences: number[] = []
 
-    // Returns whether other devices should get this change
-    const save = async (
+    // Returns what other devices should get, or nothing if the change lost
+    const save = async <T extends PracticePlan | PlanOccurrence>(
       entityType: 'practice_plan' | 'plan_occurrence',
-      data: PracticePlan | PlanOccurrence
-    ): Promise<boolean> => {
+      data: T,
+      sanitize: (stored: unknown) => T | null
+    ): Promise<T | undefined> => {
       const result = await this.saveRecord(userId, entityType, data.id, data)
-      if (isRejected(result)) return false
+      if (isRejected(result)) return undefined
       if (typeof result?.seq === 'number') sequences.push(result.seq)
-      return true
+      return (result && sanitize(result.data)) ?? data
     }
+    const saveOccurrence = (occurrence: PlanOccurrence) =>
+      save('plan_occurrence', occurrence, sanitizePlanOccurrence)
 
     try {
-      if (event.plan && !(await save('practice_plan', event.plan))) {
-        delete event.plan
+      if (event.plan) {
+        event.plan = await save(
+          'practice_plan',
+          event.plan,
+          sanitizePracticePlan
+        )
       }
-      if (
-        event.occurrence &&
-        !(await save('plan_occurrence', event.occurrence))
-      ) {
-        delete event.occurrence
+      if (event.occurrence) {
+        event.occurrence = await saveOccurrence(event.occurrence)
       }
       if (event.occurrences) {
         const accepted: PlanOccurrence[] = []
         for (const occurrence of event.occurrences) {
-          if (await save('plan_occurrence', occurrence)) {
-            accepted.push(occurrence)
-          }
+          const saved = await saveOccurrence(occurrence)
+          if (saved) accepted.push(saved)
         }
         event.occurrences = accepted
       }

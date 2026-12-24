@@ -43,9 +43,9 @@ export const GoalStatus = z.enum([
 export const PieceSchema = z.object({
   id: z.string().optional(),
   title: z.string(),
-  composer: z.string().nullable().optional(),
-  measures: z.string().nullable().optional(),
-  tempo: z.number().nullable().optional(),
+  composer: z.string().nullable().optional().catch(undefined),
+  measures: z.string().nullable().optional().catch(undefined),
+  tempo: z.number().nullable().optional().catch(undefined),
   duration: z.number().optional(),
 })
 
@@ -65,7 +65,7 @@ export const LogbookEntrySchema = z.object({
   timestamp: TimestampSchema,
   duration: z.number().int().min(0),
   type: LogbookEntryType,
-  instrument: InstrumentType,
+  instrument: InstrumentType.nullable().optional(),
   pieces: z.array(PieceSchema).default([]),
   techniques: z.array(z.string()).default([]),
   // Support both goal_ids and goalIds
@@ -85,11 +85,12 @@ export const LogbookEntrySchema = z.object({
   deleted_at: z.string().nullable().optional(),
   deletedAt: z.string().nullable().optional(), // Support frontend's deletedAt
   device_id: z.string().nullable().optional(),
-  // Link to a piece. Zod drops fields that are not listed here.
-  scoreId: z.string().nullable().optional(),
-  scoreTitle: z.string().nullable().optional(),
-  scoreComposer: z.string().nullable().optional(),
-  autoTracked: z.boolean().nullable().optional(),
+  // Link to a piece. Zod drops fields that are not listed here. A bad value is
+  // dropped too, because an error would refuse everything in the same push.
+  scoreId: z.string().nullable().optional().catch(undefined),
+  scoreTitle: z.string().nullable().optional().catch(undefined),
+  scoreComposer: z.string().nullable().optional().catch(undefined),
+  autoTracked: z.boolean().nullable().optional().catch(undefined),
 })
 
 // Goal schema
@@ -106,13 +107,16 @@ export const GoalSchema = z.object({
   created_at: z.string(), // ISO datetime string
   updated_at: z.string(), // ISO datetime string
   // The app's own names. Zod drops fields that are not listed here.
-  targetDate: z.string().nullable().optional(),
-  progress: z.number().optional(),
-  milestones: z.array(z.record(z.string(), z.unknown())).optional(),
-  linkedEntries: z.array(z.string()).optional(),
-  createdAt: z.string().optional(),
+  targetDate: z.string().nullable().optional().catch(undefined),
+  progress: z.number().optional().catch(undefined),
+  milestones: z
+    .array(z.record(z.string(), z.unknown()))
+    .optional()
+    .catch(undefined),
+  linkedEntries: z.array(z.string()).optional().catch(undefined),
+  createdAt: z.string().optional().catch(undefined),
   updatedAt: z.string().optional(),
-  completedAt: z.string().nullable().optional(),
+  completedAt: z.string().nullable().optional().catch(undefined),
   deletedAt: z.string().nullable().optional(),
 })
 

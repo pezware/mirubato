@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { decideSync, nextEditTime, parseSyncTime } from '../syncRules'
+import {
+  decideSync,
+  editTimeAfter,
+  nextEditTime,
+  parseSyncTime,
+} from '../syncRules'
 
 const EARLY = '2026-01-01T10:00:00.000Z'
 const LATE = '2026-01-01T11:00:00.000Z'
@@ -34,6 +39,26 @@ describe('nextEditTime', () => {
   })
 })
 
+describe('editTimeAfter', () => {
+  it('is just after the edit it builds on, not the current time', () => {
+    expect(editTimeAfter({ updatedAt: EARLY }, LATE)).toBe(
+      '2026-01-01T10:00:00.001Z'
+    )
+  })
+
+  it('does not build on a time that was in the future when it was saved', () => {
+    expect(
+      editTimeAfter({ updatedAt: '2027-01-01T00:00:00.000Z' }, EARLY)
+    ).toBe('2026-01-01T10:00:00.001Z')
+  })
+
+  it('uses the time of the last save if there is no edit time', () => {
+    expect(editTimeAfter({}, '2026-01-01 10:00:00')).toBe(
+      '2026-01-01T10:00:00.001Z'
+    )
+  })
+})
+
 describe('decideSync', () => {
   it('writes a record that is not stored yet', () => {
     const data = { id: 'a', updatedAt: EARLY }
@@ -47,14 +72,27 @@ describe('decideSync', () => {
     expect(decideSync(live(late), early).action).toBe('stale')
   })
 
-  it('always applies a deletion, but only once', () => {
-    const stored = { id: 'a', updatedAt: LATE }
-    const deletion = { id: 'a', deletedAt: EARLY }
-    expect(decideSync(live(stored), deletion).action).toBe('delete')
-    expect(
-      decideSync({ data: stored, deletedAt: EARLY }, deletion).action
-    ).toBe('unchanged')
+  it('applies a deletion once', () => {
+    const stored = { id: 'a', updatedAt: EARLY }
+    const deletion = { id: 'a', deletedAt: LATE }
+    expect(decideSync(live(stored), deletion)).toEqual({
+      action: 'delete',
+      deletedAt: LATE,
+    })
+    expect(decideSync({ data: stored, deletedAt: LATE }, deletion).action).toBe(
+      'unchanged'
+    )
     expect(decideSync(null, deletion).action).toBe('unchanged')
+  })
+
+  it('does not apply a deletion to an edit made well after it', () => {
+    const deletion = { id: 'a', deletedAt: EARLY }
+    expect(decideSync(live({ updatedAt: LATE }), deletion).action).toBe('stale')
+    // A clock that is a little behind is no reason to keep the record
+    expect(
+      decideSync(live({ updatedAt: '2026-01-01T10:04:00.000Z' }), deletion)
+        .action
+    ).toBe('delete')
   })
 
   it('restores a deleted record only for an edit made after both', () => {
@@ -112,5 +150,82 @@ describe('decideSync', () => {
     expect(decideSync(live({ theme: 'dark' }), { theme: 'dark' }).action).toBe(
       'unchanged'
     )
+  })
+
+  describe('with a clock that runs ahead', () => {
+    const NOW = Date.parse(LATE)
+    const FUTURE = '2026-03-01T00:00:00.000Z'
+    const sent = { id: 'a', notes: 'fast', updatedAt: FUTURE }
+    const write = (
+      stored: Parameters<typeof decideSync>[0],
+      incoming: Record<string, unknown>,
+      now: number
+    ) => {
+      const decision = decideSync(stored, incoming, now)
+      if (decision.action !== 'write') throw new Error(decision.action)
+      return decision.data
+    }
+
+    it('stores the time at which the edit arrived', () => {
+      expect(write(null, sent, NOW)).toMatchObject({
+        notes: 'fast',
+        updatedAt: LATE,
+      })
+    })
+
+    it('knows the same copy when it is sent again, also much later', () => {
+      const data = write(null, sent, NOW)
+      expect(decideSync(live(data), sent, NOW + 5000).action).toBe('unchanged')
+      expect(
+        decideSync(live(data), sent, Date.parse(FUTURE) + 5000).action
+      ).toBe('unchanged')
+    })
+
+    it('lets another device edit, and the first copy does not undo that', () => {
+      const first = write(null, sent, NOW)
+      const edit = {
+        id: 'a',
+        notes: 'correct clock',
+        updatedAt: '2026-01-01T11:00:10.000Z',
+      }
+      const second = write(live(first), edit, NOW + 10_000)
+      expect(second.notes).toBe('correct clock')
+      expect(decideSync(live(second), sent, NOW + 20_000).action).toBe('stale')
+      expect(
+        decideSync(
+          { data: second, deletedAt: '2026-01-01T11:00:15.000Z' },
+          sent,
+          NOW + 20_000
+        ).action
+      ).toBe('deleted')
+    })
+
+    it('accepts the next edit of the same device', () => {
+      const first = write(null, sent, NOW)
+      const next = { ...sent, updatedAt: '2026-03-01T00:01:00.000Z' }
+      expect(decideSync(live(first), next, NOW + 60_000).action).toBe('write')
+    })
+
+    it('handles times in the future that are already stored', () => {
+      const stored = {
+        data: sent,
+        deletedAt: null,
+        savedAt: '2026-01-01 10:00:00',
+      }
+      expect(decideSync(stored, sent, NOW).action).toBe('unchanged')
+      const edited = write(stored, { id: 'a', updatedAt: LATE }, NOW)
+      expect(decideSync(live(edited), sent, NOW + 1000).action).toBe('stale')
+    })
+
+    it('does not take over how another copy was corrected', () => {
+      const copy = { id: 'a', updatedAt: EARLY, clockFix: { sent: 1, used: 2 } }
+      expect(write(null, copy, NOW)).toEqual({ id: 'a', updatedAt: EARLY })
+    })
+
+    it('stores a deletion with the time at which it arrived', () => {
+      expect(
+        decideSync(live({ updatedAt: EARLY }), { deletedAt: FUTURE }, NOW)
+      ).toEqual({ action: 'delete', deletedAt: LATE })
+    })
   })
 })

@@ -1,4 +1,8 @@
-import { decideSync, type SyncRecordData } from '@mirubato/utils'
+import {
+  decideSync,
+  type StoredSyncRecord,
+  type SyncRecordData,
+} from '@mirubato/utils'
 import type { D1Database } from '@cloudflare/workers-types'
 import { calculateChecksum, generateId, sanitizeForD1 } from './database'
 
@@ -22,6 +26,7 @@ interface StoredRow {
   data: string
   deleted_at: string | null
   version: number | null
+  updated_at: string | null
 }
 
 interface PendingWrite {
@@ -162,8 +167,12 @@ async function decideGroup(
   copies: SyncRecord[],
   report: (position: number, result: SyncSaveResult) => void
 ): Promise<Omit<PendingWrite, 'position'> | null> {
-  let current = row
-    ? { data: parseData(row.data), deletedAt: row.deleted_at }
+  let current: StoredSyncRecord | null = row
+    ? {
+        data: parseData(row.data),
+        deletedAt: row.deleted_at,
+        savedAt: row.updated_at,
+      }
     : null
   let dataChanged = false
   let changed = false
@@ -176,7 +185,7 @@ async function decideGroup(
       changed = true
       report(position, { action: row ? 'updated' : 'created' })
     } else if (decision.action === 'delete' && current) {
-      current = { ...current, deletedAt: String(copy.data.deletedAt) }
+      current = { ...current, deletedAt: decision.deletedAt }
       changed = true
       report(position, { action: 'updated' })
     } else {
@@ -194,7 +203,7 @@ async function decideGroup(
     entityId: copies[0].entityId,
     data: dataChanged ? JSON.stringify(data) : null,
     checksum: dataChanged ? await calculateChecksum(data) : null,
-    deletedAt: current.deletedAt,
+    deletedAt: current.deletedAt === null ? null : String(current.deletedAt),
     ...(row && {
       storedVersion: row.version,
       storedDeletedAt: row.deleted_at,
@@ -210,7 +219,8 @@ async function readRows(
   const { results } = await db
     .prepare(
       `
-      SELECT s.id, s.entity_type, s.entity_id, s.data, s.deleted_at, s.version
+      SELECT s.id, s.entity_type, s.entity_id, s.data, s.deleted_at, s.version,
+             s.updated_at
       FROM json_each(?2) AS k
       CROSS JOIN sync_data AS s
       WHERE s.user_id = ?1

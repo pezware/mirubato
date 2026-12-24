@@ -11,13 +11,15 @@ export type SyncRecordData = Record<string, unknown>
 export interface StoredSyncRecord {
   data: SyncRecordData
   deletedAt: string | number | null
+  /** When the server last wrote the record. */
+  savedAt?: string | number | null
 }
 
 export type SyncDecision =
   /** Store this data. It can hold more than the incoming copy did. */
   | { action: 'write'; data: SyncRecordData }
-  /** Mark the stored record as deleted. */
-  | { action: 'delete' }
+  /** Mark the stored record as deleted at this time. */
+  | { action: 'delete'; deletedAt: string }
   /** The stored record is already in this state. */
   | { action: 'unchanged' }
   /** The stored record has a newer edit. */
@@ -26,6 +28,25 @@ export type SyncDecision =
   | { action: 'deleted' }
 
 const SQLITE_DATETIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/
+
+// How far ahead of the server a device's clock may run before its edit times
+// are corrected. Without a limit, its edits would block everyone else's.
+const MAX_CLOCK_LEAD = 60_000
+
+// How much newer than a deletion an edit has to be to survive it. Below that,
+// the clock of the deleting device was probably just a little behind.
+const DELETION_TOLERANCE = 5 * 60_000
+
+// Kept in the stored data after a correction: the time that the device sent and
+// the time that was used instead. The device keeps sending the first one.
+const CLOCK_FIX = 'clockFix'
+
+interface ClockFix {
+  sent: number
+  used: number
+}
+
+const toIso = (time: number) => new Date(time).toISOString()
 
 /** Milliseconds for an ISO date, SQLite's CURRENT_TIMESTAMP (UTC) or a number. */
 export function parseSyncTime(value: unknown): number | null {
@@ -50,7 +71,57 @@ export function nextEditTime(
   previous: SyncRecordData,
   now: number = Date.now()
 ): string {
-  return new Date(Math.max(now, (getEditTime(previous) ?? 0) + 1)).toISOString()
+  return toIso(Math.max(now, (getEditTime(previous) ?? 0) + 1))
+}
+
+/**
+ * The `updatedAt` for a change that the server makes to a stored record, such
+ * as a rename. It replaces the copy it was made from, but no edit or deletion
+ * that a device made since, even if that one arrives later.
+ */
+export function editTimeAfter(
+  previous: SyncRecordData,
+  savedAt?: string | number | null
+): string {
+  const saved = parseSyncTime(savedAt)
+  const time = readClock(previous, saved).time ?? saved ?? 0
+  return toIso(time + 1)
+}
+
+function readClockFix(data: SyncRecordData): ClockFix | null {
+  const fix = data[CLOCK_FIX] as Partial<ClockFix> | null | undefined
+  return typeof fix?.sent === 'number' && typeof fix.used === 'number'
+    ? { sent: fix.sent, used: fix.used }
+    : null
+}
+
+/** A stored record's edit time, without trusting one that was in the future. */
+function readClock(
+  data: SyncRecordData,
+  savedAt: number | null
+): { time: number | null; fix: ClockFix | null } {
+  const time = getEditTime(data)
+  if (time !== null && savedAt !== null && time > savedAt + MAX_CLOCK_LEAD) {
+    return { time: savedAt, fix: { sent: time, used: savedAt } }
+  }
+  return { time, fix: readClockFix(data) }
+}
+
+/** The incoming copy as it should be stored. */
+function withClock(
+  data: SyncRecordData,
+  time: number | null,
+  fix: ClockFix | null
+): SyncRecordData {
+  const copy = { ...data }
+  delete copy[CLOCK_FIX]
+  if (time !== null && time !== getEditTime(data)) {
+    const field =
+      parseSyncTime(data.updatedAt) !== null ? 'updatedAt' : 'updated_at'
+    copy[field] = typeof data[field] === 'number' ? time : toIso(time)
+  }
+  if (fix) copy[CLOCK_FIX] = fix
+  return copy
 }
 
 const isObject = (value: unknown): value is SyncRecordData =>
@@ -77,47 +148,65 @@ function fillMissing(stored: unknown, incoming: unknown): unknown {
 
 export function decideSync(
   stored: StoredSyncRecord | null,
-  incoming: SyncRecordData
+  incoming: SyncRecordData,
+  now: number = Date.now()
 ): SyncDecision {
+  const current = stored
+    ? readClock(stored.data, parseSyncTime(stored.savedAt))
+    : { time: null, fix: null }
+
   if (incoming.deletedAt) {
-    return stored && !stored.deletedAt
-      ? { action: 'delete' }
-      : { action: 'unchanged' }
+    if (!stored || stored.deletedAt) return { action: 'unchanged' }
+    const sent = parseSyncTime(incoming.deletedAt) ?? now
+    const deletedTime = sent > now + MAX_CLOCK_LEAD ? now : sent
+    return (current.time ?? 0) > deletedTime + DELETION_TOLERANCE
+      ? { action: 'stale' }
+      : { action: 'delete', deletedAt: toIso(deletedTime) }
   }
 
-  if (!stored) return { action: 'write', data: incoming }
+  let time = getEditTime(incoming)
+  let fix = current.fix
+  if (time !== null && time === fix?.sent) {
+    // The copy that was corrected before
+    time = fix.used
+  } else if (time !== null && time > now + MAX_CLOCK_LEAD) {
+    const used = Math.max(now, (current.time ?? 0) + 1)
+    fix = { sent: time, used }
+    time = used
+  }
+  const data = withClock(incoming, time, fix)
 
-  const storedTime = getEditTime(stored.data)
-  const incomingTime = getEditTime(incoming)
+  if (!stored) return { action: 'write', data }
 
   if (stored.deletedAt) {
     // The deleting device's clock can run behind the last edit it deleted
     const deletedTime = Math.max(
       parseSyncTime(stored.deletedAt) ?? 0,
-      storedTime ?? 0
+      current.time ?? 0
     )
-    return incomingTime !== null && incomingTime > deletedTime
-      ? { action: 'write', data: incoming }
+    return time !== null && time > deletedTime
+      ? { action: 'write', data }
       : { action: 'deleted' }
   }
 
-  const isSame = (data: unknown) =>
-    JSON.stringify(data) === JSON.stringify(stored.data)
+  const isSame = (copy: unknown) =>
+    JSON.stringify(copy) === JSON.stringify(stored.data)
 
   // Records without edit times, such as preferences: the last one sent wins
-  if (storedTime === null || incomingTime === null) {
-    return isSame(incoming)
-      ? { action: 'unchanged' }
-      : { action: 'write', data: incoming }
+  if (current.time === null || time === null) {
+    return isSame(data) ? { action: 'unchanged' } : { action: 'write', data }
   }
 
-  if (incomingTime > storedTime) return { action: 'write', data: incoming }
-  if (incomingTime < storedTime) return { action: 'stale' }
+  if (time > current.time) return { action: 'write', data }
+  if (time < current.time) return { action: 'stale' }
 
   // The same edit. Older versions of the api dropped some fields on the way in,
   // so take over what the stored copy lacks.
-  const filled = fillMissing(stored.data, incoming) as SyncRecordData
+  const filled = fillMissing(
+    stored.data,
+    withClock(data, time, null)
+  ) as SyncRecordData
   return isSame(filled)
     ? { action: 'unchanged' }
-    : { action: 'write', data: filled }
+    : { action: 'write', data: withClock(filled, time, fix) }
 }

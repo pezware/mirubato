@@ -4,7 +4,7 @@ import { authMiddleware, type Variables } from '../middleware'
 import type { Env } from '../../index'
 import { generateNormalizedScoreId } from '../../utils/scoreIdNormalizer'
 import { saveSyncRecords, type SyncRecord } from '../../utils/syncStore'
-import { nextEditTime } from '@mirubato/utils'
+import { editTimeAfter } from '@mirubato/utils'
 
 export const piecesHandler = new Hono<{ Bindings: Env; Variables: Variables }>()
 
@@ -36,7 +36,7 @@ piecesHandler.put('/update-name', authMiddleware, async c => {
     // Use JSON extraction to properly search within the pieces array
     const stmt = c.env.DB.prepare(
       `
-      SELECT entity_id, data
+      SELECT entity_id, data, updated_at
       FROM sync_data
       WHERE user_id = ?
       AND entity_type = 'logbook_entry'
@@ -101,7 +101,10 @@ piecesHandler.put('/update-name', authMiddleware, async c => {
           renamed.push({
             entityType: 'logbook_entry',
             entityId: row.entity_id as string,
-            data: { ...data, updatedAt: nextEditTime(data) },
+            data: {
+              ...data,
+              updatedAt: editTimeAfter(data, row.updated_at as string),
+            },
           })
         }
       } catch (error) {
@@ -112,7 +115,7 @@ piecesHandler.put('/update-name', authMiddleware, async c => {
       }
     }
 
-    // An entry that got a newer edit or was deleted meanwhile stays as it is
+    // An entry that was edited or deleted since it was read stays as it is
     const saved = await saveSyncRecords(c.env.DB, user.id, renamed)
     const updatedCount = saved.filter(r => r.action === 'updated').length
 

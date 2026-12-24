@@ -13,7 +13,7 @@ import {
   isCanonicalScoreId,
 } from '../../utils/scoreIdNormalizer'
 import { saveSyncRecords } from '../../utils/syncStore'
-import { nextEditTime } from '@mirubato/utils'
+import { editTimeAfter } from '@mirubato/utils'
 
 // Status changes live in the logbook as history, not practice. Older ones were
 // saved with a nominal 1 minute duration, so stats must exclude them by type.
@@ -412,7 +412,7 @@ repertoireHandler.delete('/:scoreId/dissociate', async c => {
       .bind(userId, ...candidates)
       .all()
 
-    const logSql = `SELECT entity_id, data FROM sync_data 
+    const logSql = `SELECT entity_id, data, updated_at FROM sync_data 
          WHERE user_id = ? 
          AND entity_type = 'logbook_entry' 
          AND deleted_at IS NULL
@@ -427,6 +427,7 @@ repertoireHandler.delete('/:scoreId/dissociate', async c => {
     const logbookEntries = (logs.results || []) as Array<{
       entity_id: string
       data: string
+      updated_at: string
     }>
 
     if (!repertoireItem) {
@@ -491,7 +492,10 @@ repertoireHandler.delete('/:scoreId/dissociate', async c => {
       return {
         entityType: 'logbook_entry',
         entityId: entry.entity_id,
-        data: { ...entryData, updatedAt: nextEditTime(entryData) },
+        data: {
+          ...entryData,
+          updatedAt: editTimeAfter(entryData, entry.updated_at),
+        },
       }
     })
     await saveSyncRecords(c.env.DB, userId, unlinkedEntries)

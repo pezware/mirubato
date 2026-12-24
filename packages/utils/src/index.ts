@@ -27,6 +27,7 @@ export type { DuplicateMatch } from './scoreIdNormalizer'
 export {
   decideSync,
   getEditTime,
+  editTimeAfter,
   nextEditTime,
   parseSyncTime,
 } from './syncRules'
