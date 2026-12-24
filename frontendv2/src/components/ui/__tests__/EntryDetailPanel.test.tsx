@@ -48,4 +48,21 @@ describe('EntryDetailPanel', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Dynamics')).toBeInTheDocument()
   })
+
+  it('shows a status change without a practice duration', () => {
+    const { container } = render(
+      <EntryDetailPanel
+        entry={buildEntry({
+          type: 'status_change',
+          duration: 1,
+          notes: 'Status changed: learning → polished',
+        })}
+      />
+    )
+
+    expect(
+      screen.getByText('Status changed: learning → polished')
+    ).toBeInTheDocument()
+    expect(container).not.toHaveTextContent('1m')
+  })
 })

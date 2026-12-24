@@ -28,6 +28,7 @@ import {
 } from '@mirubato/ui'
 import { formatDateSeparator } from '@/utils/dateUtils'
 import { toTitleCase } from '@/utils/textFormatting'
+import { isPracticeEntry } from '@/utils/practiceEntries'
 
 export interface EntryDetailPanelProps {
   entry: LogbookEntry | null
@@ -257,14 +258,16 @@ export const EntryDetailPanel: React.FC<EntryDetailPanelProps> = ({
 
         {/* Duration and Type */}
         <div className="grid grid-cols-2 gap-4">
-          <div>
-            <h4 className="text-xs uppercase tracking-wider text-gray-500 mb-2">
-              {t('logbook:duration')}
-            </h4>
-            <p className="text-lg font-semibold text-gray-700">
-              {formatDuration(entry.duration)}
-            </p>
-          </div>
+          {isPracticeEntry(entry) && (
+            <div>
+              <h4 className="text-xs uppercase tracking-wider text-gray-500 mb-2">
+                {t('logbook:duration')}
+              </h4>
+              <p className="text-lg font-semibold text-gray-700">
+                {formatDuration(entry.duration)}
+              </p>
+            </div>
+          )}
           <div>
             <h4 className="text-xs uppercase tracking-wider text-gray-500 mb-2">
               {t('logbook:type')}

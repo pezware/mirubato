@@ -29,6 +29,7 @@ import { useLogbookStore } from '@/stores/logbookStore'
 import { useRepertoireStore } from '@/stores/repertoireStore'
 import { toast } from '@/utils/toastManager'
 import { generateNormalizedScoreId } from '@/utils/scoreIdNormalizer'
+import { isPracticeEntry } from '@/utils/practiceEntries'
 
 interface PracticeSession {
   id: string
@@ -270,12 +271,23 @@ export const PieceDetailView: React.FC<PieceDetailViewProps> = ({
     }
   }
 
+  // Status changes stay in the history list below, but are not practice
+  const practiceSessions = useMemo(
+    () => sessions.filter(isPracticeEntry),
+    [sessions]
+  )
+
   // Calculate stats
   const stats = useMemo(() => {
-    const totalPracticeTime = sessions.reduce((sum, s) => sum + s.duration, 0)
+    const totalPracticeTime = practiceSessions.reduce(
+      (sum, s) => sum + s.duration,
+      0
+    )
     const avgSessionTime =
-      sessions.length > 0 ? totalPracticeTime / sessions.length : 0
-    const lastSession = sessions[0] // Assuming sorted by date desc
+      practiceSessions.length > 0
+        ? totalPracticeTime / practiceSessions.length
+        : 0
+    const lastSession = practiceSessions[0] // Assuming sorted by date desc
 
     let lastPracticed = 'Never'
     if (lastSession) {
@@ -287,11 +299,11 @@ export const PieceDetailView: React.FC<PieceDetailViewProps> = ({
 
     return {
       totalPracticeTime,
-      sessionCount: sessions.length,
+      sessionCount: practiceSessions.length,
       lastPracticed,
       avgSessionTime,
     }
-  }, [sessions, i18n.language])
+  }, [practiceSessions, i18n.language])
 
   // Filter sessions
   const filteredSessions = useMemo(() => {
@@ -401,7 +413,7 @@ export const PieceDetailView: React.FC<PieceDetailViewProps> = ({
         {/* Top Summary Stats (aligned with Overview page) */}
         {(() => {
           // Compute today's total for this piece
-          const todayTotalMinutes = sessions.reduce((sum, s) => {
+          const todayTotalMinutes = practiceSessions.reduce((sum, s) => {
             const d = new Date(s.timestamp)
             const start = new Date()
             start.setHours(0, 0, 0, 0)
@@ -632,9 +644,9 @@ export const PieceDetailView: React.FC<PieceDetailViewProps> = ({
         </Card>
 
         {/* Practice Timeline Chart */}
-        {sessions.length > 0 && (
+        {practiceSessions.length > 0 && (
           <PieceTimeline
-            sessions={sessions}
+            sessions={practiceSessions}
             personalNotes={item.personalNotes}
           />
         )}
