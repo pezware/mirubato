@@ -6,7 +6,9 @@
 
 - **Trigger**: Push to main/develop, Pull requests
 - **Purpose**: Lint, type check, and test code
-- **Jobs**: ESLint, Prettier, TypeScript checks
+- **Jobs**: ESLint, Prettier, TypeScript checks, unit and E2E tests, builds
+- **Staging Check**: Waits for the five Cloudflare staging builds, then checks that staging answers
+- **CI Success**: Sums up all jobs; this is the check that `main` requires
 
 ### 2. Deploy Dashboard (`deploy-dashboard.yml`)
 
@@ -19,6 +21,14 @@
 - **Trigger**: Push to main, Pull requests, Manual
 - **Purpose**: Ensure i18n translations are complete
 - **Checks**: Missing keys, consistency across languages
+
+### 4. Auto-merge (`auto-merge.yml`)
+
+- **Trigger**: Pull requests to main
+- **Purpose**: Approve pull requests from organization members and turn on auto-merge
+- **Left for a person**: Drafts, forks, bots, authors outside the organization, and merging changes to `.github/`
+- **To hold a pull request back**: Keep it a draft, or click "Disable auto-merge"
+- **Needs**: "Allow auto-merge" on, and `CI Success` and `CodeQL` required on main. It stops with an error if they are not required
 
 ## Security Notes
 
@@ -33,7 +43,8 @@ Since this is a **public repository**, all workflows are designed to:
 
 Configure in Settings → Secrets → Actions:
 
-_Currently no secrets are required for the active workflows._
+- `MERGE_APP_PRIVATE_KEY`: Private key of the GitHub App that approves and merges (`auto-merge.yml`)
+- `MERGE_APP_CLIENT_ID` (a variable, not a secret): Client ID of the same app
 
 ## Manual Workflow Triggers
 

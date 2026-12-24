@@ -1,0 +1,51 @@
+name: Auto-merge
+
+# Approves pull requests from organization members and turns on auto-merge.
+# GitHub merges once every check that main requires is green. Pull requests from
+# forks, bots and non-members are left for a person.
+#
+# SECURITY: pull_request_target runs this file and the script as they are on
+# main, so a pull request cannot change its own rules. Never check out or run
+# the pull request's code here, because the job holds the app's private key.
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, ready_for_review, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-merge-${{ github.event.pull_request.number }}
+
+jobs:
+  auto-merge:
+    name: Approve and enable auto-merge
+    runs-on: ubuntu-latest
+    if: |
+      !github.event.pull_request.draft &&
+      github.event.pull_request.user.type == 'User' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      # A merge made with the built-in token would not start the workflows that
+      # run on main, such as CI and the dashboard deploy. The app's merge does.
+      - name: Get the merge app's token
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.MERGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MERGE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-members: read
+
+      - name: Approve and enable auto-merge
+        run: node .github/scripts/auto-merge.mjs
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
