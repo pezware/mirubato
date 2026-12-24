@@ -1,42 +1,13 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { getPlatformProxy } from 'wrangler'
+import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler'
 import type { D1Database } from '@cloudflare/workers-types'
 
 export const TEST_USER_ID = 'user-1'
 
-// The migrations that shape the sync tables. The whole chain can't run on an
-// empty database, because 0007 expects tables that only the live ones have.
-const SYNC_MIGRATIONS = [
-  '0001_initial_schema.sql',
-  '0008_duplicate_prevention.sql',
-  '0011_add_sync_sequence.sql',
-]
+const migrationsDir = path.join(__dirname, '../../migrations')
 
-const REPERTOIRE_TABLE =
-  /CREATE TABLE IF NOT EXISTS user_repertoire \([\s\S]*?\n\);/
-
-const readMigration = (name: string) =>
-  readFileSync(path.join(__dirname, '../../migrations', name), 'utf8')
-
-function splitStatements(sql: string): string[] {
-  const statements: string[] = []
-  let current = ''
-  for (const line of sql.split('\n')) {
-    const code = line.replace(/--.*$/, '')
-    current += `${code}\n`
-    const insideTrigger =
-      /CREATE TRIGGER/i.test(current) && !/END;\s*$/.test(current)
-    if (code.trimEnd().endsWith(';') && !insideTrigger) {
-      statements.push(current.trim())
-      current = ''
-    }
-  }
-  if (current.trim()) statements.push(current.trim())
-  return statements
-}
-
-/** A real, empty D1 database with the sync tables and one user. */
+/** A real, empty D1 database with every migration applied and one user. */
 export async function createTestDb() {
   const proxy = await getPlatformProxy<{ DB: D1Database }>({
     configPath: path.join(__dirname, 'wrangler.test.toml'),
@@ -44,17 +15,15 @@ export async function createTestDb() {
   })
   const db = proxy.env.DB
 
-  const statements = SYNC_MIGRATIONS.flatMap(name =>
-    splitStatements(readMigration(name))
-  )
-  const repertoire = readMigration('0008_repertoire_and_annotations.sql').match(
-    REPERTOIRE_TABLE
-  )
-  if (!repertoire) throw new Error('user_repertoire not found in migrations')
-
-  await db.batch(
-    [...statements, repertoire[0]].map(statement => db.prepare(statement))
-  )
+  const statements = readdirSync(migrationsDir)
+    .filter(name => name.endsWith('.sql'))
+    .sort()
+    .flatMap(name =>
+      unstable_splitSqlQuery(
+        readFileSync(path.join(migrationsDir, name), 'utf8')
+      )
+    )
+  await db.batch(statements.map(statement => db.prepare(statement)))
 
   return {
     db,

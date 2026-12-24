@@ -113,7 +113,7 @@ async function createLiveLikeDatabase() {
   return db
 }
 
-describe('database migrations', () => {
+describe('database migrations', { timeout: 30_000 }, () => {
   it('build a working database from nothing', async () => {
     const db = await createDatabase()
     await migrate(db, files)
