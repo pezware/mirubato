@@ -17,6 +17,8 @@ minimumReleaseAge: 7200
 # pnpm settings live here and not in package.json, because pnpm 11 and later
 # ignore them there. Dependabot runs the newest pnpm, so it dropped the overrides
 # from the lockfile and every install in CI and on Cloudflare then failed.
+# Versions before 10.5 do not read them here, so package.json pins the version:
+# Cloudflare would otherwise run pnpm 9.
 supportedArchitectures:
   os: [darwin, linux]
   cpu: [x64, arm64]
