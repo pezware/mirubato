@@ -6,13 +6,29 @@ import frProfile from '../../locales/fr/profile.json'
 
 const LANGUAGES = ['en', 'es', 'fr', 'de', 'zh-TW', 'zh-CN']
 
-// Each test starts the app's i18n from scratch, as a page load would.
+// Runs the app's i18n setup again, which starts with an empty set of languages.
 async function startWith(language: string) {
+  return (await loadConfig(language)).default
+}
+
+async function loadConfig(language: string) {
   localStorage.setItem('i18nextLng', language)
   vi.resetModules()
-  const { default: i18n, i18nReady } = await import('../config')
-  await i18nReady
-  return i18n
+  const config = await import('../config')
+  await config.i18nReady
+  return config
+}
+
+// Counts downloads of the Spanish file, and fails the first `failures` of them.
+function mockSpanish(failures: number) {
+  let attempts = 0
+  vi.doMock('../../locales/es/common.json', () => ({
+    get default() {
+      attempts += 1
+      if (attempts <= failures) throw new Error('offline')
+      return esCommon
+    },
+  }))
 }
 
 const loadedLanguages = (i18n: Awaited<ReturnType<typeof startWith>>) =>
@@ -97,14 +113,30 @@ describe('i18n config', () => {
   })
 
   it('starts in English when the language cannot be downloaded', async () => {
-    vi.doMock('../../locales/es/common.json', () => ({
-      get default() {
-        throw new Error('offline')
-      },
-    }))
+    mockSpanish(Infinity)
     const i18n = await startWith('es')
 
     expect(i18n.t('common:save')).toBe(enCommon.save)
     expect(i18n.t('common:save')).not.toBe(esCommon.save)
+  })
+
+  it('keeps the current language when a switch fails, then retries', async () => {
+    mockSpanish(1)
+    const { default: i18n, switchLanguage } = await loadConfig('en')
+
+    expect(await switchLanguage('es')).toBe(false)
+    expect(i18n.language).toBe('en')
+    expect(localStorage.getItem('i18nextLng')).toBe('en')
+
+    expect(await switchLanguage('es')).toBe(true)
+    expect(i18n.t('common:save')).toBe(esCommon.save)
+  })
+
+  it('ends on the language picked last', async () => {
+    const { default: i18n, switchLanguage } = await loadConfig('en')
+
+    await Promise.all([switchLanguage('fr'), switchLanguage('en')])
+
+    expect(i18n.language).toBe('en')
   })
 })

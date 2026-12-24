@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 import { execSync } from 'child_process'
@@ -64,9 +64,34 @@ const cloudflarePlugins =
     ? [(await import('@cloudflare/vite-plugin')).cloudflare()]
     : []
 
+// Fails the build if the first page load would download code that should load on
+// demand. A change to manualChunks or a dependency can cause that silently.
+const keepFirstLoadSmall = (): Plugin => ({
+  name: 'keep-first-load-small',
+  apply: 'build',
+  generateBundle(_options, bundle) {
+    const visit = (fileName: string, seen: Set<string>) => {
+      const chunk = bundle[fileName]
+      if (seen.has(fileName) || chunk?.type !== 'chunk') return seen
+      seen.add(fileName)
+      chunk.imports.forEach(imported => visit(imported, seen))
+      return seen
+    }
+    for (const file of Object.values(bundle)) {
+      if (file.type !== 'chunk' || !file.isEntry) continue
+      const lazy = [...visit(file.fileName, new Set())].filter(name =>
+        /\/(pdf-vendor|locale-)/.test(name)
+      )
+      if (lazy.length > 0) {
+        this.error(`${file.fileName} loads ${lazy.join(', ')} at startup`)
+      }
+    }
+  },
+})
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), ...cloudflarePlugins],
+  plugins: [react(), keepFirstLoadSmall(), ...cloudflarePlugins],
   define: {
     __BUILD_INFO__: JSON.stringify(getBuildInfo()),
   },

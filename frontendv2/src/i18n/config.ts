@@ -41,9 +41,7 @@ const lazyLanguages: BackendModule = {
   },
 }
 
-// Resolves once the user's language is loaded, or has failed to load and
-// English stands in. Render after this to avoid a flash of the wrong language.
-export const i18nReady = i18n
+const languageLoaded = i18n
   .use(lazyLanguages)
   .use(LanguageDetector)
   .use(initReactI18next)
@@ -55,6 +53,10 @@ export const i18nReady = i18n
     fallbackLng: 'en',
     debug: import.meta.env.DEV,
 
+    // The app may render before a slow language file arrives (see i18nReady).
+    // Show English then, not a blank page.
+    react: { useSuspense: false },
+
     interpolation: {
       escapeValue: false, // React already escapes values
     },
@@ -64,5 +66,34 @@ export const i18nReady = i18n
       caches: ['localStorage'],
     },
   })
+
+const LOAD_TIMEOUT_MS = 4000
+
+// Resolves once the user's language is loaded, or has failed to load and
+// English stands in. Render after this to avoid a flash of the wrong language.
+// When a language file stalls, the app starts in English and changes over once
+// the file arrives.
+export const i18nReady = Promise.race([
+  languageLoaded,
+  new Promise(resolve => setTimeout(resolve, LOAD_TIMEOUT_MS)),
+])
+
+let latestRequest = ''
+
+/**
+ * Downloads a language if needed, then switches to it. Resolves to false, and
+ * keeps the current language, when the download fails. Trying again retries it.
+ */
+export async function switchLanguage(language: string): Promise<boolean> {
+  latestRequest = language
+  if (!i18n.hasResourceBundle(language, defaultNS)) {
+    // Unlike changeLanguage, this also retries a download that failed before
+    await i18n.reloadResources(language)
+    if (!i18n.hasResourceBundle(language, defaultNS)) return false
+  }
+  // Skip if the user picked another language in the meantime
+  if (latestRequest === language) await i18n.changeLanguage(language)
+  return true
+}
 
 export default i18n
