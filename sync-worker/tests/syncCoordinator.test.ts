@@ -93,6 +93,7 @@ describe('SyncCoordinator on a real D1 database', () => {
     })
     return {
       received,
+      disconnect: () => internals.clients.delete(id),
       send: (event: Json) =>
         internals.handleMessage(
           id,
@@ -194,7 +195,7 @@ describe('SyncCoordinator on a real D1 database', () => {
     expect(Date.parse(event.entry.updatedAt as string)).toBeLessThanOrEqual(
       Date.now()
     )
-    expect(event.entry).not.toHaveProperty('clockFix')
+    expect(event.entry).not.toHaveProperty('clockFixes')
   })
 
   it('handles messages in the order in which they were sent', async () => {
@@ -207,6 +208,17 @@ describe('SyncCoordinator on a real D1 database', () => {
     const rows = await stored()
     expect(rows).toHaveLength(1)
     expect(rows[0].deleted_at).toBe(T2)
+  })
+
+  it('saves everything that a device sent before it disconnected', async () => {
+    const phone = connect('phone')
+    const sent = ['e1', 'e2', 'e3'].map(id =>
+      phone.send({ type: 'ENTRY_CREATED', entry: entry(id, T1) })
+    )
+    phone.disconnect()
+    await Promise.all(sent)
+
+    expect(await stored()).toHaveLength(3)
   })
 
   it('lets a removed piece be added again, but not from an older copy', async () => {

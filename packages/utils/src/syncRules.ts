@@ -37,9 +37,14 @@ const MAX_CLOCK_LEAD = 60_000
 // the clock of the deleting device was probably just a little behind.
 const DELETION_TOLERANCE = 5 * 60_000
 
-// Kept in the stored data after a correction: the time that the device sent and
-// the time that was used instead. The device keeps sending the first one.
-const CLOCK_FIX = 'clockFix'
+// Kept in the stored data after a correction: the times that devices sent and
+// the times that were used instead. The devices keep sending the first ones.
+const CLOCK_FIXES = 'clockFixes'
+const MAX_CLOCK_FIXES = 5
+
+// Older versions of the app take the time twice for one edit: for the copy they
+// keep, and a moment later for the copy they send first.
+const SAME_EDIT_WINDOW = 10_000
 
 interface ClockFix {
   sent: number
@@ -88,39 +93,46 @@ export function editTimeAfter(
   return toIso(time + 1)
 }
 
-function readClockFix(data: SyncRecordData): ClockFix | null {
-  const fix = data[CLOCK_FIX] as Partial<ClockFix> | null | undefined
-  return typeof fix?.sent === 'number' && typeof fix.used === 'number'
-    ? { sent: fix.sent, used: fix.used }
-    : null
+function readClockFixes(data: SyncRecordData): ClockFix[] {
+  const fixes = data[CLOCK_FIXES]
+  return Array.isArray(fixes) ? (fixes as ClockFix[]) : []
 }
 
 /** A stored record's edit time, without trusting one that was in the future. */
 function readClock(
   data: SyncRecordData,
   savedAt: number | null
-): { time: number | null; fix: ClockFix | null } {
+): { time: number | null; fixes: ClockFix[] } {
   const time = getEditTime(data)
+  const fixes = readClockFixes(data)
   if (time !== null && savedAt !== null && time > savedAt + MAX_CLOCK_LEAD) {
-    return { time: savedAt, fix: { sent: time, used: savedAt } }
+    return { time: savedAt, fixes: [{ sent: time, used: savedAt }, ...fixes] }
   }
-  return { time, fix: readClockFix(data) }
+  return { time, fixes }
+}
+
+/** The time to use for a copy that was corrected before, or null. */
+function findCorrectedTime(time: number, fixes: ClockFix[]): number | null {
+  const [fix] = fixes
+    .filter(({ sent }) => sent >= time && sent - time < SAME_EDIT_WINDOW)
+    .sort((a, b) => a.sent - b.sent)
+  return fix ? fix.used - (fix.sent - time) : null
 }
 
 /** The incoming copy as it should be stored. */
 function withClock(
   data: SyncRecordData,
   time: number | null,
-  fix: ClockFix | null
+  fixes: ClockFix[]
 ): SyncRecordData {
   const copy = { ...data }
-  delete copy[CLOCK_FIX]
+  delete copy[CLOCK_FIXES]
   if (time !== null && time !== getEditTime(data)) {
     const field =
       parseSyncTime(data.updatedAt) !== null ? 'updatedAt' : 'updated_at'
     copy[field] = typeof data[field] === 'number' ? time : toIso(time)
   }
-  if (fix) copy[CLOCK_FIX] = fix
+  if (fixes.length > 0) copy[CLOCK_FIXES] = fixes.slice(0, MAX_CLOCK_FIXES)
   return copy
 }
 
@@ -153,7 +165,7 @@ export function decideSync(
 ): SyncDecision {
   const current = stored
     ? readClock(stored.data, parseSyncTime(stored.savedAt))
-    : { time: null, fix: null }
+    : { time: null, fixes: [] }
 
   if (incoming.deletedAt) {
     if (!stored || stored.deletedAt) return { action: 'unchanged' }
@@ -165,16 +177,18 @@ export function decideSync(
   }
 
   let time = getEditTime(incoming)
-  let fix = current.fix
-  if (time !== null && time === fix?.sent) {
-    // The copy that was corrected before
-    time = fix.used
-  } else if (time !== null && time > now + MAX_CLOCK_LEAD) {
-    const used = Math.max(now, (current.time ?? 0) + 1)
-    fix = { sent: time, used }
-    time = used
+  let fixes = current.fixes
+  if (time !== null) {
+    const corrected = findCorrectedTime(time, fixes)
+    if (corrected !== null) {
+      time = corrected
+    } else if (time > now + MAX_CLOCK_LEAD) {
+      const used = Math.max(now, (current.time ?? 0) + 1)
+      fixes = [{ sent: time, used }, ...fixes]
+      time = used
+    }
   }
-  const data = withClock(incoming, time, fix)
+  const data = withClock(incoming, time, fixes)
 
   if (!stored) return { action: 'write', data }
 
@@ -204,9 +218,9 @@ export function decideSync(
   // so take over what the stored copy lacks.
   const filled = fillMissing(
     stored.data,
-    withClock(data, time, null)
+    withClock(data, time, [])
   ) as SyncRecordData
   return isSame(filled)
     ? { action: 'unchanged' }
-    : { action: 'write', data: withClock(filled, time, fix) }
+    : { action: 'write', data: withClock(filled, time, fixes) }
 }

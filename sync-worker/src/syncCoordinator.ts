@@ -350,10 +350,16 @@ export class SyncCoordinator implements DurableObject {
 
   /** One device's messages in turn, so a deletion can't overtake its entry. */
   private handleMessage(clientId: string, data: string): Promise<void> {
+    // Looked up now, because the device can be gone when its turn comes
+    const client = this.clients.get(clientId)
+    if (!client) {
+      console.warn(`⚠️ Message from unknown client: ${clientId}`)
+      return Promise.resolve()
+    }
     const previous = this.queues.get(clientId) ?? Promise.resolve()
     const current = previous
       .catch(() => {})
-      .then(() => this.processMessage(clientId, data))
+      .then(() => this.processMessage(clientId, client, data))
       .finally(() => {
         if (this.queues.get(clientId) === current) this.queues.delete(clientId)
       })
@@ -361,13 +367,11 @@ export class SyncCoordinator implements DurableObject {
     return current
   }
 
-  private async processMessage(clientId: string, data: string): Promise<void> {
-    const client = this.clients.get(clientId)
-    if (!client) {
-      console.warn(`⚠️ Message from unknown client: ${clientId}`)
-      return
-    }
-
+  private async processMessage(
+    clientId: string,
+    client: ClientInfo,
+    data: string
+  ): Promise<void> {
     let rawEvent: any
     try {
       rawEvent = JSON.parse(data)
@@ -416,7 +420,7 @@ export class SyncCoordinator implements DurableObject {
       case 'ENTRY_UPDATED':
       case 'ENTRY_DELETED':
         // Broadcast change to other clients
-        await this.handleEntryChange(clientId, event)
+        await this.handleEntryChange(clientId, client, event)
         break
 
       case 'PIECE_ADDED':
@@ -424,13 +428,15 @@ export class SyncCoordinator implements DurableObject {
       case 'PIECE_REMOVED':
       case 'PIECE_DISSOCIATED':
         // Broadcast repertoire change to other clients
-        await this.handlePieceChange(clientId, event)
+        await this.handlePieceChange(clientId, client, event)
         break
 
       case 'PLAN_CREATED':
       case 'PLAN_UPDATED':
       case 'PLAN_OCCURRENCE_COMPLETED':
-        await this.handlePlanningChange(clientId, event)
+        await this.handlePlanningChange(clientId, event, {
+          userId: client.userId,
+        })
         break
 
       default:
@@ -714,11 +720,9 @@ export class SyncCoordinator implements DurableObject {
 
   private async handleEntryChange(
     senderId: string,
+    sender: ClientInfo,
     event: SyncEvent
   ): Promise<void> {
-    const sender = this.clients.get(senderId)
-    if (!sender) return
-
     // Sanitize entry data if present
     if ('entry' in event && event.entry) {
       const sanitized = sanitizeEntry(event.entry)
@@ -848,11 +852,9 @@ export class SyncCoordinator implements DurableObject {
 
   private async handlePieceChange(
     senderId: string,
+    sender: ClientInfo,
     event: SyncEvent
   ): Promise<void> {
-    const sender = this.clients.get(senderId)
-    if (!sender) return
-
     // Sanitize piece data if present
     if ('piece' in event && event.piece) {
       const sanitized = sanitizeRepertoireItem(event.piece)

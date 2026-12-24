@@ -200,6 +200,24 @@ describe('decideSync', () => {
       ).toBe('deleted')
     })
 
+    it('knows the copy that the old app kept with a slightly earlier time', () => {
+      const kept = { ...sent, updatedAt: '2026-02-28T23:59:59.995Z' }
+      const first = write(null, sent, NOW)
+      const edit = { id: 'a', updatedAt: '2026-01-01T11:00:10.000Z' }
+      const second = write(live(first), edit, NOW + 10_000)
+      expect(decideSync(live(second), kept, NOW + 20_000).action).toBe('stale')
+    })
+
+    it('settles when two devices hold copies from different fast clocks', () => {
+      const other = { ...sent, notes: 'other', updatedAt: '2026-02-01T00:00Z' }
+      const first = write(null, other, NOW)
+      const second = write(live(first), sent, NOW + 1000)
+      expect(decideSync(live(second), other, NOW + 2000).action).toBe('stale')
+      expect(decideSync(live(second), sent, NOW + 3000).action).toBe(
+        'unchanged'
+      )
+    })
+
     it('accepts the next edit of the same device', () => {
       const first = write(null, sent, NOW)
       const next = { ...sent, updatedAt: '2026-03-01T00:01:00.000Z' }
@@ -218,7 +236,11 @@ describe('decideSync', () => {
     })
 
     it('does not take over how another copy was corrected', () => {
-      const copy = { id: 'a', updatedAt: EARLY, clockFix: { sent: 1, used: 2 } }
+      const copy = {
+        id: 'a',
+        updatedAt: EARLY,
+        clockFixes: [{ sent: 1, used: 2 }],
+      }
       expect(write(null, copy, NOW)).toEqual({ id: 'a', updatedAt: EARLY })
     })
 

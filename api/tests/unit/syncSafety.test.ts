@@ -304,6 +304,14 @@ describe('sync safety on a real D1 database', () => {
       })
     })
 
+    it('accepts its own stored copy of a piece without an id', async () => {
+      const pieces = [{ title: '' }]
+      await push({ entries: [entry('e1', T1, { pieces })] })
+      const [pulled] = (await pull()).entries
+      await push({ entries: [entry('e1', T2, { pieces: pulled.pieces })] })
+      expect((await pull()).entries[0].notes).toBe(`notes at ${T2}`)
+    })
+
     it('completes a copy that an earlier version stored without some fields', async () => {
       await push({ entries: [entry('e1', T1)] })
       const [row] = await rows()

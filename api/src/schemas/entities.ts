@@ -41,7 +41,7 @@ export const GoalStatus = z.enum([
 
 // Piece schema for logbook entries
 export const PieceSchema = z.object({
-  id: z.string().optional(),
+  id: z.string().nullable().optional(),
   title: z.string(),
   composer: z.string().nullable().optional().catch(undefined),
   measures: z.string().nullable().optional().catch(undefined),
