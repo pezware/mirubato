@@ -9,16 +9,12 @@ import {
 import { useAuthStore } from './stores/authStore'
 import { useLogbookStore } from './stores/logbookStore'
 import { useRepertoireStore } from './stores/repertoireStore'
-import { setupPdfWorker } from './utils/pdfWorkerSetup'
 import { AutoLoggingProvider } from './modules/auto-logging'
 import { runLowercaseMigration } from './utils/migrations/lowercaseMigration'
 import { runScoreIdNormalization } from './utils/migrations/scoreIdNormalization'
 import { repairCorruptedCanonicalIds } from './utils/migrations/repairCanonicalScoreIds'
 import { useBetaFeature } from './hooks/useBetaFeatures'
 import { TimerProvider } from './contexts/TimerContext'
-
-// Set up PDF worker before any components load
-setupPdfWorker()
 
 // Eagerly load the home page (most visited)
 import HomePage from './pages/Home'

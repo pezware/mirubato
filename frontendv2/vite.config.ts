@@ -96,8 +96,29 @@ export default defineConfig({
       maxParallelFileOps: 2,
       output: {
         manualChunks(id) {
+          // One file per language, except English, which is in the main bundle
+          const language = id.match(/\/src\/locales\/([^/]+)\//)?.[1]
+          if (language && language !== 'en') {
+            return `locale-${language}`
+          }
+
+          // Shared helpers would otherwise land in a lazy chunk (such as
+          // pdf-vendor) and make every page download it
+          if (
+            id.includes('commonjsHelpers') ||
+            id.includes('vite/preload-helper')
+          ) {
+            return 'react-vendor'
+          }
+
           // Vendor chunk splitting - keep React ecosystem together
           if (id.includes('node_modules')) {
+            // The PDF viewer loads only in Scorebook. This comes before the
+            // React check, which would match react-pdf
+            if (id.includes('pdfjs-dist') || id.includes('react-pdf')) {
+              return 'pdf-vendor'
+            }
+
             // Keep React and React-DOM together to avoid conflicts
             if (
               id.includes('react') ||
@@ -125,11 +146,6 @@ export default defineConfig({
             }
             if (id.includes('tone')) {
               return 'tone-vendor'
-            }
-
-            // PDF.js should be loaded separately
-            if (id.includes('pdfjs-dist')) {
-              return 'pdf-vendor'
             }
 
             // Utilities
@@ -175,12 +191,11 @@ export default defineConfig({
       'react-router-dom',
       'vexflow',
       'tone',
-      'pdfjs-dist',
+      'react-pdf',
       'zustand',
       'axios',
       'date-fns',
     ],
-    exclude: ['pdfjs-dist/build/pdf.worker.mjs'],
   },
   // Ensure PDF.js worker is properly handled
   worker: {
