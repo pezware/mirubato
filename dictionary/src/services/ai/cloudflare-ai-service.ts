@@ -33,7 +33,8 @@ IMPORTANT: Respond with valid JSON only. No markdown, no additional text, just t
 
       // @ts-expect-error - CF AI model string not in type union
       const response = (await this.env.AI.run(model, {
-        prompt: structuredPrompt,
+        // As a raw prompt, Llama 3.3 repeats its answer until max_tokens
+        messages: [{ role: 'user', content: structuredPrompt }],
         max_tokens: options.max_tokens || 500,
         temperature: options.temperature || 0.3,
         top_p: options.top_p || 0.9,

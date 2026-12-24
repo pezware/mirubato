@@ -50,7 +50,9 @@ describe('CloudflareAIService', () => {
       expect(mockEnv.AI.run).toHaveBeenCalledWith(
         '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
         {
-          prompt: expect.stringContaining('Define piano'),
+          messages: [
+            { role: 'user', content: expect.stringContaining('Define piano') },
+          ],
           max_tokens: 500,
           temperature: 0.3,
           top_p: 0.9,
@@ -97,7 +99,7 @@ describe('CloudflareAIService', () => {
       )
 
       expect(mockEnv.AI.run).toHaveBeenCalledWith('@cf/mistral/mistral-7b', {
-        prompt: expect.any(String),
+        messages: [{ role: 'user', content: expect.any(String) }],
         max_tokens: 1000,
         temperature: 0.7,
         top_p: 0.95,
