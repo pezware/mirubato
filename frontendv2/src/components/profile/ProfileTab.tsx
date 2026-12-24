@@ -7,6 +7,7 @@ import { useLogbookStore } from '../../stores/logbookStore'
 import { useRepertoireStore } from '../../stores/repertoireStore'
 import { useUserPreferences } from '../../hooks/useUserPreferences'
 import { showToast } from '../../utils/toastManager'
+import { isPracticeEntry } from '@/utils/practiceEntries'
 
 export function ProfileTab() {
   const { t } = useTranslation(['profile', 'common'])
@@ -73,7 +74,8 @@ export function ProfileTab() {
   }
 
   // Calculate stats
-  const totalPracticeMinutes = entries.reduce(
+  const practiceEntries = entries.filter(isPracticeEntry)
+  const totalPracticeMinutes = practiceEntries.reduce(
     (sum, entry) => sum + (entry.duration || 0),
     0
   )
@@ -92,7 +94,7 @@ export function ProfileTab() {
     {
       icon: Calendar,
       label: t('profile:stats.entries', 'Practice Entries'),
-      value: entries.length.toString(),
+      value: practiceEntries.length.toString(),
     },
     {
       icon: Music,

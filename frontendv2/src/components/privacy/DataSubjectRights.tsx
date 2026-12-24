@@ -27,6 +27,7 @@ import type {
   PlanOccurrence,
   PlanTemplate,
 } from '../../api/planning'
+import { isPracticeEntry } from '@/utils/practiceEntries'
 
 /**
  * Comprehensive data export format for Mirubato
@@ -701,10 +702,9 @@ ${user?.displayName || '[Your Name]'}`)
     plansCount: plans.length,
     occurrencesCount: occurrences.length,
     templatesCount: templates.length,
-    totalPracticeMinutes: entries.reduce(
-      (sum, entry) => sum + (entry.duration || 0),
-      0
-    ),
+    totalPracticeMinutes: entries
+      .filter(isPracticeEntry)
+      .reduce((sum, entry) => sum + (entry.duration || 0), 0),
   }
 
   // Non-logged-in users can still access export/import for local data
