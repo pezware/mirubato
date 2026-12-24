@@ -121,76 +121,6 @@ export function auth(options: AuthOptions = {}) {
 }
 
 /**
- * Check if user has permission for a resource
- */
-export function requirePermission(
-  resource: string,
-  action: string,
-  getResourceId?: (c: Context) => string
-) {
-  return async (c: AppContext, next: Next) => {
-    const userId = c.get('userId')
-    const userRoles = c.get('userRoles') || []
-
-    if (!userId) {
-      throw new HTTPException(401, {
-        message: 'Authentication required',
-      })
-    }
-
-    // Admins have all permissions
-    if (userRoles.includes('admin')) {
-      return await next()
-    }
-
-    // Check specific permission
-    const resourceId = getResourceId ? getResourceId(c) : null
-    const hasPermission = await checkPermission(
-      c.env.DB,
-      userId,
-      resource,
-      action,
-      resourceId
-    )
-
-    if (!hasPermission) {
-      throw new HTTPException(403, {
-        message: `Permission denied: ${action} on ${resource}`,
-      })
-    }
-
-    await next()
-  }
-}
-
-/**
- * Require ownership of a resource
- */
-export function requireOwnership(
-  getResourceOwnerId: (c: Context) => Promise<string | null>
-) {
-  return async (c: AppContext, next: Next) => {
-    const userId = c.get('userId')
-    const userRoles = c.get('userRoles') || []
-
-    // Admins can access any resource
-    if (userRoles.includes('admin')) {
-      return await next()
-    }
-
-    const ownerId = await getResourceOwnerId(c)
-
-    if (!ownerId || ownerId !== userId) {
-      throw new HTTPException(403, {
-        message: 'Access denied: You do not own this resource',
-      })
-    }
-
-    await next()
-  }
-}
-
-/**
  * Service-to-service authentication
  */
 export function serviceAuth(allowedServices: string[]) {
@@ -266,30 +196,6 @@ export function getUserInfo(c: AppContext): {
 }
 
 // Helper functions
-
-async function checkPermission(
-  db: D1Database,
-  userId: string,
-  resource: string,
-  action: string,
-  resourceId: string | null
-): Promise<boolean> {
-  const result = await db
-    .prepare(
-      `
-    SELECT COUNT(*) as allowed
-    FROM user_permissions
-    WHERE user_id = ?
-      AND resource = ?
-      AND action = ?
-      AND (resource_id = ? OR resource_id IS NULL)
-  `
-    )
-    .bind(userId, resource, action, resourceId)
-    .first()
-
-  return (result?.allowed as number) > 0
-}
 
 async function generateServiceToken(
   secret: string,

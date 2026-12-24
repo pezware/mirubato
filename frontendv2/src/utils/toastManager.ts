@@ -37,20 +37,11 @@ export function hideToast(id: string) {
   notifyListeners()
 }
 
-export function clearToasts() {
-  toastManager.toasts = []
-  notifyListeners()
-}
-
 export function subscribeToToasts(listener: (toasts: ToastProps[]) => void) {
   toastManager.listeners.add(listener)
   return () => {
     toastManager.listeners.delete(listener)
   }
-}
-
-export function getToasts(): ToastProps[] {
-  return toastManager.toasts
 }
 
 function notifyListeners() {

@@ -7,20 +7,11 @@ export {
   cn,
   formatDuration,
   formatDurationLong,
-  formatDate,
   formatTime,
   formatDateTime,
-  formatDateForInput,
   formatDateSeparator,
-  formatFullDate,
-  getDayOfWeek,
-  getMonthYear,
-  formatMonthGroup,
   formatRelativeTime,
   capitalizeTimeString,
-  checkIsToday,
-  checkIsYesterday,
-  formatTimeOnly,
   getDateLocale,
   // Timer utilities (for raw seconds)
   formatTimerDisplay,
@@ -57,15 +48,11 @@ export {
   ModalFooter,
   PeriodSelector,
   ProgressiveImage,
-  RadioGroup,
-  Radio,
-  ResizableSplitView,
   SegmentedControl,
   Select,
   MultiSelect,
   Tabs,
   Tag,
-  TimelineNav,
   TimePicker,
   Toast,
   ToastContainer,
@@ -130,11 +117,6 @@ export type {
   PeriodSelectorLabels,
   // ProgressiveImage
   ProgressiveImageProps,
-  // RadioGroup
-  RadioGroupProps,
-  RadioProps,
-  // ResizableSplitView
-  ResizableSplitViewProps,
   // SegmentedControl
   SegmentOption,
   SegmentedControlProps,
@@ -147,9 +129,6 @@ export type {
   TabsProps,
   // Tag
   TagProps,
-  // TimelineNav
-  TimelineLevel,
-  TimelineNavProps,
   // Toast
   ToastProps,
   ToastContainerProps,
@@ -159,8 +138,6 @@ export type {
 } from '@mirubato/ui'
 
 // Frontendv2-specific components (have business logic dependencies)
-export { EntryDetailPanel } from './EntryDetailPanel'
-export type { EntryDetailPanelProps } from './EntryDetailPanel'
 
 export { CompactEntryRow } from './CompactEntryRow'
 export type { CompactEntryRowProps } from './CompactEntryRow'
@@ -168,4 +145,4 @@ export type { CompactEntryRowProps } from './CompactEntryRow'
 export { ToastProvider } from './ToastProvider'
 
 // Pre-configured protected button variants (app-specific configurations)
-export { LogPracticeButton, SubmitButton } from './ProtectedButtonFactory'
+export { LogPracticeButton } from './ProtectedButtonFactory'

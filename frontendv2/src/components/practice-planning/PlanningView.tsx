@@ -35,7 +35,6 @@ import {
   BookTemplate,
   Share2,
 } from 'lucide-react'
-import { type PlanReminderStatus } from './PlanReminderCard'
 import PlanProgressRail from './PlanProgressRail'
 import PlanningAnalyticsPanel from './PlanningAnalyticsPanel'
 import { UndoCheckInBanner } from './UndoCheckInBanner'
@@ -44,6 +43,8 @@ import { trackPlanningEvent } from '@/lib/analytics/planning'
 import { usePlanningAnalytics } from '@/hooks/usePlanningAnalytics'
 import { toast } from '@/utils/toastManager'
 import { useAuthStore } from '@/stores/authStore'
+
+type PlanReminderStatus = 'due' | 'upcoming'
 
 interface PlanningViewProps {
   plans: PracticePlan[]

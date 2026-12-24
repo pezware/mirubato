@@ -63,8 +63,3 @@ export const getGitHubCommitUrl = (): string => {
   const buildInfo = getBuildInfo()
   return `https://github.com/pezware/mirubato/commit/${buildInfo.gitCommit}`
 }
-
-export const getShortCommitHash = (): string => {
-  const buildInfo = getBuildInfo()
-  return buildInfo.gitCommit.slice(0, 7)
-}

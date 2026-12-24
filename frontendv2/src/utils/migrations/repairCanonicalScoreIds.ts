@@ -267,11 +267,3 @@ export function repairCorruptedCanonicalIds(): void {
     localStorage.setItem(REPAIR_MIGRATION_KEY, new Date().toISOString())
   }
 }
-
-/**
- * Force re-run the migration (useful for testing or manual repair)
- */
-export function forceRepairCanonicalIds(): void {
-  localStorage.removeItem(REPAIR_MIGRATION_KEY)
-  repairCorruptedCanonicalIds()
-}

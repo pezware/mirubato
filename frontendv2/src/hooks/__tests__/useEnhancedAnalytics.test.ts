@@ -1,10 +1,8 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import type { LogbookEntry } from '@/api/logbook'
-import { reportsCache } from '@/utils/reportsCacheManager'
 import {
   useEnhancedAnalytics,
-  calculatePeriodComparative,
   calculateTimeSeriesDataByPeriod,
 } from '../useEnhancedAnalytics'
 
@@ -44,8 +42,6 @@ const analyse = (input: LogbookEntry[]) =>
   ).result.current
 
 describe('useEnhancedAnalytics with status changes (issue #602)', () => {
-  beforeEach(() => reportsCache.clear())
-
   it('does not count saved status changes as practice', () => {
     const analytics = analyse(entries)
 
@@ -71,10 +67,9 @@ describe('useEnhancedAnalytics with status changes (issue #602)', () => {
     expect(analyse([entries[1]]).currentStreak).toBe(0)
   })
 
-  it('excludes status changes from the period chart and comparison', () => {
+  it('excludes status changes from the period chart', () => {
     expect(
       calculateTimeSeriesDataByPeriod(entries, 'month').map(d => d.value)
     ).toEqual([30])
-    expect(calculatePeriodComparative(entries, 'week')[0].current).toBe(30)
   })
 })

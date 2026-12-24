@@ -103,18 +103,3 @@ export const runLowercaseMigration = (): void => {
     // Don't mark as complete if there was a critical error
   }
 }
-
-/**
- * Checks if the lowercase migration has been completed
- */
-export const isLowercaseMigrationComplete = (): boolean => {
-  return localStorage.getItem(MIGRATION_KEY) !== null
-}
-
-/**
- * Resets the migration status (useful for testing)
- */
-export const resetLowercaseMigration = (): void => {
-  localStorage.removeItem(MIGRATION_KEY)
-  console.log('[Migration] Reset lowercase migration status')
-}

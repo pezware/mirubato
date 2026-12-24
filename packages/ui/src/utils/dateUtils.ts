@@ -46,14 +46,6 @@ export function formatDurationLong(minutes: number): string {
 }
 
 /**
- * Format date for display (localized)
- */
-export function formatDate(date: Date | string, language?: string): string {
-  const d = typeof date === 'string' ? new Date(date) : date
-  return d.toLocaleDateString(language)
-}
-
-/**
  * Format time for display (12/24 hour based on locale)
  */
 export function formatTime(date: Date | string, language?: string): string {
@@ -78,14 +70,6 @@ export function formatDateTime(
 }
 
 /**
- * Format date for HTML date input (yyyy-MM-dd)
- */
-export function formatDateForInput(date: Date | string): string {
-  const d = typeof date === 'string' ? new Date(date) : date
-  return format(d, 'yyyy-MM-dd')
-}
-
-/**
  * Format date for section separators
  * Example: "Jan 05, 2024"
  */
@@ -100,52 +84,6 @@ export function formatDateSeparator(
     day: '2-digit',
     year: 'numeric',
   })
-}
-
-/**
- * Format full date with weekday
- * Example: "Monday, January 5, 2024"
- */
-export function formatFullDate(date: Date | string, language?: string): string {
-  const d = typeof date === 'string' ? new Date(date) : date
-  return d.toLocaleDateString(language, {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  })
-}
-
-/**
- * Get day of week
- */
-export function getDayOfWeek(date: Date | string, language?: string): string {
-  const d = typeof date === 'string' ? new Date(date) : date
-  return d.toLocaleDateString(language || [], { weekday: 'long' })
-}
-
-/**
- * Get month and year
- */
-export function getMonthYear(date: Date | string, language?: string): string {
-  const d = typeof date === 'string' ? new Date(date) : date
-  return d.toLocaleDateString(language || [], {
-    month: 'long',
-    year: 'numeric',
-  })
-}
-
-/**
- * Format month for grouping
- * Example: "January 2024"
- */
-export function formatMonthGroup(
-  date: Date | string | number,
-  language?: string
-): string {
-  const d =
-    typeof date === 'string' || typeof date === 'number' ? new Date(date) : date
-  return format(d, 'MMMM yyyy', { locale: getDateLocale(language) })
 }
 
 /**
@@ -219,37 +157,6 @@ export function capitalizeTimeString(str: string): string {
   })
 
   return result
-}
-
-/**
- * Check if a date is today
- */
-export function checkIsToday(date: Date | string | number): boolean {
-  const d =
-    typeof date === 'string' || typeof date === 'number' ? new Date(date) : date
-  return isToday(d)
-}
-
-/**
- * Check if a date is yesterday
- */
-export function checkIsYesterday(date: Date | string | number): boolean {
-  const d =
-    typeof date === 'string' || typeof date === 'number' ? new Date(date) : date
-  return isYesterday(d)
-}
-
-/**
- * Format time only (without date)
- * Example: "3:30 PM"
- */
-export function formatTimeOnly(
-  date: Date | string | number,
-  language?: string
-): string {
-  const d =
-    typeof date === 'string' || typeof date === 'number' ? new Date(date) : date
-  return format(d, 'h:mm a', { locale: getDateLocale(language) })
 }
 
 // =============================================================================

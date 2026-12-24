@@ -15,13 +15,6 @@ This document describes the implementation of WebSocket-based real-time synchron
 - Queues offline events for later transmission
 - Provides event-based API for real-time sync
 
-#### React Hook (`src/hooks/useWebSocketSync.ts`)
-
-- React integration for WebSocket sync
-- Manages connection state and lifecycle
-- Provides authentication-aware connection logic
-- Includes feature flag support
-
 #### Store Integration (`src/stores/logbookStore.ts`)
 
 - Added real-time sync state management

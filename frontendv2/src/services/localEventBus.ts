@@ -95,43 +95,7 @@ class LocalEventBus {
       console.log(`[LocalEventBus] Removed handler for ${event}`)
     }
   }
-
-  /**
-   * Remove all handlers for a specific event
-   */
-  offAll(event?: LocalEventType): void {
-    if (event) {
-      this.handlers.delete(event)
-      if (this.isDebugMode) {
-        console.log(`[LocalEventBus] Removed all handlers for ${event}`)
-      }
-    } else {
-      this.handlers.clear()
-      if (this.isDebugMode) {
-        console.log(`[LocalEventBus] Removed all handlers`)
-      }
-    }
-  }
-
-  /**
-   * Get the number of handlers for an event
-   */
-  getHandlerCount(event: LocalEventType): number {
-    return this.handlers.get(event)?.size ?? 0
-  }
-
-  /**
-   * Check if there are any handlers for an event
-   */
-  hasHandlers(event: LocalEventType): boolean {
-    return this.getHandlerCount(event) > 0
-  }
 }
 
 // Export singleton instance
 export const localEventBus = new LocalEventBus()
-
-// For testing purposes, allow resetting the event bus
-export function resetLocalEventBus(): void {
-  localEventBus.offAll()
-}

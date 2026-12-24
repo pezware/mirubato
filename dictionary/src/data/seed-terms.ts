@@ -371,20 +371,6 @@ export function getSeedTermsByPriority(): Map<number, SeedTerm[]> {
 }
 
 /**
- * Get seed terms for a specific language
- */
-export function getSeedTermsForLanguage(lang: SupportedLanguage): SeedTerm[] {
-  return SEED_TERMS.filter(term => term.languages.includes(lang))
-}
-
-/**
- * Get high-priority terms (priority >= 8)
- */
-export function getHighPrioritySeedTerms(): SeedTerm[] {
-  return SEED_TERMS.filter(term => term.priority >= 8)
-}
-
-/**
  * Convert seed terms to seed queue entries
  */
 export function seedTermsToQueueEntries(terms: SeedTerm[]): Array<{

@@ -174,61 +174,6 @@ export const sanitizeUrl = (url: string | undefined | null): string | null => {
 }
 
 /**
- * Sanitize HTML content for safe rendering
- * Only allows basic formatting tags
- * @param html - HTML content to sanitize
- * @returns Safe HTML string
- */
-export const sanitizeHtml = (html: string | undefined | null): string => {
-  if (!html || typeof html !== 'string') return ''
-
-  // Configure DOMPurify to only allow safe tags and attributes
-  const config = {
-    ALLOWED_TAGS: [
-      'p',
-      'br',
-      'strong',
-      'em',
-      'b',
-      'i',
-      'ul',
-      'ol',
-      'li',
-      'span',
-    ],
-    ALLOWED_ATTR: ['class'], // Only allow class attribute for styling
-    ALLOW_DATA_ATTR: false,
-    FORBID_TAGS: [
-      'script',
-      'style',
-      'iframe',
-      'object',
-      'embed',
-      'link',
-      'meta',
-    ],
-    FORBID_ATTR: ['style', 'onerror', 'onclick', 'onload'],
-  }
-
-  return DOMPurify.sanitize(html, config)
-}
-
-/**
- * Create a URL-safe slug from a term
- * @param term - Term to convert to slug
- * @returns URL-safe slug
- */
-export const createSlug = (term: string): string => {
-  return term
-    .toLowerCase()
-    .replace(/[^\w\s-]/g, '') // Remove special characters
-    .replace(/\s+/g, '-') // Replace spaces with hyphens
-    .replace(/-+/g, '-') // Replace multiple hyphens with single
-    .replace(/^-|-$/g, '') // Remove leading/trailing hyphens
-    .substring(0, 50) // Limit length
-}
-
-/**
  * Validate API response data structure
  * @param data - Data to validate
  * @returns True if data structure is valid
@@ -334,22 +279,4 @@ export const createRateLimiter = (
       }
     },
   }
-}
-
-/**
- * Escape special characters in text for safe display
- * @param text - Text to escape
- * @returns Escaped text
- */
-export const escapeHtml = (text: string): string => {
-  const map: Record<string, string> = {
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-    '/': '&#x2F;',
-  }
-
-  return text.replace(/[&<>"'/]/g, char => map[char] || char)
 }

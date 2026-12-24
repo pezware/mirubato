@@ -12,15 +12,6 @@ export function checkRenderError(): string | undefined {
 }
 
 /**
- * Check if rendering is complete
- */
-export function checkRenderComplete(): boolean {
-  return (
-    (window as unknown as { renderComplete?: boolean }).renderComplete === true
-  )
-}
-
-/**
  * Check if canvas has been drawn to (has content)
  */
 export function checkCanvasHasContent(): boolean {

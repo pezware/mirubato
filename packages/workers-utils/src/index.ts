@@ -9,26 +9,17 @@ export {
   ValidationError,
   NotFoundError,
   AuthenticationError,
-  AuthorizationError,
   RateLimitError,
   ServiceError,
   InternalError,
   APIError,
   createErrorHandler,
   createApiResponse,
-  logError,
 } from './errors'
 
 export type { ApiResponse } from './errors'
 
 // Rate limiting
-export {
-  rateLimit,
-  tieredRateLimit,
-  slidingWindowRateLimit,
-  progressiveRateLimit,
-  createRateLimiters,
-  defaultRateLimiters,
-} from './rate-limit'
+export { rateLimit, tieredRateLimit, createRateLimiters } from './rate-limit'
 
 export type { RateLimitOptions, RateLimitEnv } from './rate-limit'

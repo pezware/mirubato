@@ -37,16 +37,3 @@ export interface KeyInfo {
     relatedKeys: string[]
   }
 }
-
-export interface CirclePosition {
-  angle: number
-  x: number
-  y: number
-}
-
-export interface AudioSettings {
-  isEnabled: boolean
-  volume: number
-  playbackMode: PlaybackMode
-  tempo: number
-}

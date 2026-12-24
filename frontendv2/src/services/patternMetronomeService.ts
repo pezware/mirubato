@@ -332,21 +332,6 @@ class PatternMetronomeService {
   setVisualCallback(callback?: VisualCallback): void {
     this.visualCallback = callback
   }
-
-  getIsPlaying(): boolean {
-    return this.isPlaying
-  }
-
-  dispose(): void {
-    this.stop()
-    if (this.synths) {
-      Object.values(this.synths).forEach(synth => synth.dispose())
-    }
-    if (this.volume) {
-      this.volume.dispose()
-    }
-    this.isInitialized = false
-  }
 }
 
 // Create singleton instance

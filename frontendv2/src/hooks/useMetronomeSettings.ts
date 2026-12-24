@@ -79,49 +79,6 @@ export function useMetronomeSettings() {
   }
 }
 
-// Hook for storing custom patterns (deprecated - use useMetronomePresets instead)
-export function useCustomPatterns() {
-  const [customPatterns, setCustomPatterns] = useState<
-    Record<string, PatternData>
-  >(() => {
-    try {
-      const saved = localStorage.getItem('mirubato-metronome-custom-patterns')
-      return saved ? JSON.parse(saved) : {}
-    } catch {
-      return {}
-    }
-  })
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        'mirubato-metronome-custom-patterns',
-        JSON.stringify(customPatterns)
-      )
-    } catch (error) {
-      console.error('Failed to save custom patterns:', error)
-    }
-  }, [customPatterns])
-
-  const savePattern = (name: string, pattern: PatternData) => {
-    setCustomPatterns(prev => ({ ...prev, [name]: pattern }))
-  }
-
-  const deletePattern = (name: string) => {
-    setCustomPatterns(prev => {
-      const updated = { ...prev }
-      delete updated[name]
-      return updated
-    })
-  }
-
-  return {
-    customPatterns,
-    savePattern,
-    deletePattern,
-  }
-}
-
 // Hook for managing metronome presets with cloud sync
 export function useMetronomePresets() {
   const { isAuthenticated } = useAuthStore()

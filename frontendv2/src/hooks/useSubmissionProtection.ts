@@ -239,38 +239,3 @@ export function useSubmissionProtection(
     shouldDebounce: shouldDebounce(),
   }
 }
-
-/**
- * Simple hook for button click protection
- * Prevents rapid clicking and provides loading state
- */
-export function useClickProtection(
-  onClick: () => void | Promise<void>,
-  debounceMs: number = 300
-) {
-  const [isClicking, setIsClicking] = useState(false)
-  const lastClickTime = useRef<number>(0)
-
-  const handleClick = useCallback(async () => {
-    const now = Date.now()
-
-    // Prevent rapid clicks
-    if (isClicking) return
-
-    // Debounce check
-    if (now - lastClickTime.current < debounceMs) return
-
-    lastClickTime.current = now
-    setIsClicking(true)
-    try {
-      await onClick()
-    } finally {
-      setIsClicking(false)
-    }
-  }, [onClick, isClicking, debounceMs])
-
-  return {
-    handleClick,
-    isClicking,
-  }
-}
