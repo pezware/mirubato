@@ -19,7 +19,6 @@ Strategic integration of AI models for metadata extraction, content generation, 
 
 - Manual data entry creates friction in practice logging
 - Sheet music metadata extraction saves significant user time
-- AI-powered definitions enhance music education experience
 - Edge-deployed AI provides low-latency responses globally
 - Hybrid approach ensures reliability when primary AI fails
 
@@ -28,7 +27,7 @@ Strategic integration of AI models for metadata extraction, content generation, 
 - Primary: Cloudflare Workers AI for edge deployment
 - Fallback: Google Gemini for complex cases
 - Hybrid strategy merges results for higher confidence
-- Service-specific integration (Scores and Dictionary services)
+- Service-specific integration (Scores service)
 - Cost management through caching and rate limiting
 
 ## Architecture Overview
@@ -37,14 +36,13 @@ Strategic integration of AI models for metadata extraction, content generation, 
 
 | Provider          | Purpose              | Use Cases                             | Cost Model          |
 | ----------------- | -------------------- | ------------------------------------- | ------------------- |
-| **Cloudflare AI** | Primary provider     | Score metadata, term definitions      | Per-request pricing |
+| **Cloudflare AI** | Primary provider     | Score metadata                        | Per-request pricing |
 | **Google Gemini** | Fallback/enhancement | Complex scores, detailed explanations | Token-based pricing |
 | **Hybrid**        | Best of both         | Critical extractions                  | Combined costs      |
 
 ### Service Integration Points
 
 - **Scores Service**: PDF metadata extraction, visual analysis
-- **Dictionary Service**: Term definitions, multilingual content
 - **API Service**: Future: practice recommendations
 - **Frontend**: Future: natural language search
 
@@ -60,13 +58,8 @@ Strategic integration of AI models for metadata extraction, content generation, 
 
 **Text Models**:
 
-- `@cf/meta/llama-3.3-70b-instruct-fp8-fast` - Definitions, references and quality checks
+- `@cf/meta/llama-3.3-70b-instruct-fp8-fast` - Text extraction and checks
 - Streaming support for real-time responses
-
-**Embedding Models**:
-
-- `@cf/baai/bge-base-en-v1.5` - Semantic search (768 dimensions)
-- Used for similarity matching in dictionary
 
 ### Integration Benefits
 
@@ -97,25 +90,7 @@ Strategic integration of AI models for metadata extraction, content generation, 
 
 **Code**: `scores/src/services/hybridAiExtractor.ts`
 
-### 2. Music Term Definitions
-
-**Purpose**: Generate contextual explanations for musical terms
-
-**Multi-language Support**:
-
-- English, Spanish, French, German, Chinese (Traditional & Simplified)
-- Context-aware translations
-- Difficulty-appropriate explanations
-
-**Caching Strategy**:
-
-- KV storage for common terms
-- 30-day TTL for generated content
-- Invalidation on quality feedback
-
-**Code**: `dictionary/src/services/aiDefinitionGenerator.ts`
-
-### 3. Visual Analysis (Active)
+### 2. Visual Analysis (Active)
 
 **Extracted Features**:
 
@@ -130,7 +105,7 @@ Strategic integration of AI models for metadata extraction, content generation, 
 - Collection categorization
 - Search filtering
 
-### 4. Practice Insights (Planned)
+### 3. Practice Insights (Planned)
 
 **Future Capabilities**:
 
@@ -162,7 +137,6 @@ Strategic integration of AI models for metadata extraction, content generation, 
 1. **Edge Cache**: Cloudflare CDN for images
 2. **KV Cache**: Processed results (7-day TTL)
 3. **Browser Cache**: Local storage for recent results
-4. **Embedding Cache**: Pre-computed vectors
 
 ### Request Optimization
 
@@ -175,7 +149,7 @@ Strategic integration of AI models for metadata extraction, content generation, 
 
 ### Usage Tracking
 
-- **Per-service metrics**: Track by Scores/Dictionary
+- **Per-service metrics**: Track by service
 - **Per-model costs**: Monitor expensive operations
 - **User attribution**: Future billing integration
 - **Daily limits**: Prevent runaway costs
@@ -195,12 +169,6 @@ Strategic integration of AI models for metadata extraction, content generation, 
 - Cloudflare AI: `scores/src/services/cloudflareAiExtractor.ts`
 - Gemini client: `scores/src/services/geminiAiExtractor.ts`
 - Types: `scores/src/types/ai.ts`
-
-### Dictionary Service
-
-- AI definitions: `dictionary/src/services/aiDefinitionGenerator.ts`
-- Embeddings: `dictionary/src/services/embeddingService.ts`
-- Prompt templates: `dictionary/src/prompts/`
 
 ### Configuration
 
@@ -261,7 +229,6 @@ Strategic integration of AI models for metadata extraction, content generation, 
 - Should we add OpenAI as third provider?
 - When to implement audio transcription?
 - How to handle non-Western musical notation?
-- Should we cache embeddings indefinitely?
 - How to monetize AI features?
 
 ## Security & Privacy Considerations
@@ -276,7 +243,6 @@ Strategic integration of AI models for metadata extraction, content generation, 
 ## Related Documentation
 
 - [Scorebook Feature](../05-features/scorebook.md) - AI metadata extraction details
-- [Dictionary Feature](../05-features/dictionary.md) - AI term generation
 - [Third-Party Integrations](./third-party.md) - External AI providers
 
 ---

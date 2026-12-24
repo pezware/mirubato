@@ -45,9 +45,6 @@ export default defineConfig(({ mode }) => {
               'http://api-mirubato.localhost:9797'
             ),
             SCORES_URL: bindings.text('http://scores-mirubato.localhost:9788'),
-            DICTIONARY_URL: bindings.text(
-              'http://dictionary-mirubato.localhost:9799'
-            ),
             BROWSER: bindings.browser(),
             AI: bindings.ai(),
             DB: bindings.d1({
@@ -75,9 +72,6 @@ export default defineConfig(({ mode }) => {
           env: {
             ENVIRONMENT: bindings.text('development'),
             API_SERVICE_URL: bindings.text('https://api-staging.mirubato.com'),
-            DICTIONARY_URL: bindings.text(
-              'https://dictionary-staging.mirubato.com'
-            ),
             BROWSER: bindings.browser(),
             AI: bindings.ai(),
             DB: bindings.d1({
@@ -102,9 +96,6 @@ export default defineConfig(({ mode }) => {
             ENVIRONMENT: bindings.text('staging'),
             API_SERVICE_URL: bindings.text('https://api-staging.mirubato.com'),
             FRONTEND_URL: bindings.text('https://staging.mirubato.com'),
-            DICTIONARY_URL: bindings.text(
-              'https://dictionary-staging.mirubato.com'
-            ),
             BROWSER: bindings.browser(),
             AI: bindings.ai(),
             DB: bindings.d1({
@@ -131,7 +122,6 @@ export default defineConfig(({ mode }) => {
             ENVIRONMENT: bindings.text('production'),
             API_SERVICE_URL: bindings.text('https://api.mirubato.com'),
             FRONTEND_URL: bindings.text('https://mirubato.com'),
-            DICTIONARY_URL: bindings.text('https://dictionary.mirubato.com'),
             BROWSER: bindings.browser(),
             AI: bindings.ai(),
             DB: bindings.d1({

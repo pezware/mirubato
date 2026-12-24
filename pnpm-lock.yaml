@@ -164,88 +164,6 @@ importers:
         specifier: ^4.176.0
         version: 4.176.0(@types/node@24.1.0)(vitest@4.1.12)
 
-  dictionary:
-    dependencies:
-      '@hono/swagger-ui':
-        specifier: ^0.5.2
-        version: 0.5.2(hono@4.13.27)
-      '@hono/zod-openapi':
-        specifier: ^0.19.10
-        version: 0.19.10(hono@4.13.27)(zod@4.6.6)
-      '@hono/zod-validator':
-        specifier: ^0.7.2
-        version: 0.7.2(hono@4.13.27)(zod@4.6.6)
-      '@mirubato/workers-utils':
-        specifier: workspace:*
-        version: link:../packages/workers-utils
-      axios:
-        specifier: ^1.22.0
-        version: 1.22.0
-      drizzle-kit:
-        specifier: ^0.31.4
-        version: 0.31.4
-      drizzle-orm:
-        specifier: ^0.45.2
-        version: 0.45.2(@cloudflare/workers-types@4.20250726.0)
-      hono:
-        specifier: ^4.13.26
-        version: 4.13.27
-      jose:
-        specifier: ^5.10.0
-        version: 5.10.0
-      nanoid:
-        specifier: ^6.0.1
-        version: 6.0.1
-      zod:
-        specifier: ^4.6.6
-        version: 4.6.6
-    devDependencies:
-      '@cloudflare/vite-plugin':
-        specifier: 2.2.0
-        version: 2.2.0(@types/node@20.19.9)(vite@7.3.8(@types/node@20.19.9)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3))(workerd@1.20261216.1)
-      '@cloudflare/workers-types':
-        specifier: ^4.20250726.0
-        version: 4.20250726.0
-      '@eslint/js':
-        specifier: ^9.25.0
-        version: 9.31.0
-      '@types/node':
-        specifier: ^20.19.9
-        version: 20.19.9
-      '@typescript-eslint/eslint-plugin':
-        specifier: ^8.30.1
-        version: 8.37.0(@typescript-eslint/parser@8.37.0(eslint@9.31.0(jiti@2.4.2))(typescript@5.8.3))(eslint@9.31.0(jiti@2.4.2))(typescript@5.8.3)
-      '@typescript-eslint/parser':
-        specifier: ^8.30.1
-        version: 8.37.0(eslint@9.31.0(jiti@2.4.2))(typescript@5.8.3)
-      cf:
-        specifier: 1.2.0
-        version: 1.2.0(@types/node@20.19.9)
-      eslint:
-        specifier: ^9.25.0
-        version: 9.31.0(jiti@2.4.2)
-      globals:
-        specifier: ^16.0.0
-        version: 16.3.0
-      prettier:
-        specifier: ^3.6.2
-        version: 3.6.2
-      typescript:
-        specifier: ^5.8.3
-        version: 5.8.3
-      typescript-eslint:
-        specifier: ^8.30.1
-        version: 8.37.0(eslint@9.31.0(jiti@2.4.2))(typescript@5.8.3)
-      vite:
-        specifier: 7.3.8
-        version: 7.3.8(@types/node@20.19.9)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3)
-      vitest:
-        specifier: ^4.1.12
-        version: 4.1.12(@types/node@20.19.9)(@vitest/coverage-v8@4.1.12)(jsdom@23.2.0)(vite@7.3.8(@types/node@20.19.9)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3))
-      wrangler:
-        specifier: ^4.176.0
-        version: 4.176.0(@types/node@20.19.9)(vitest@4.1.12)
-
   frontendv2:
     dependencies:
       '@headlessui/react':
@@ -761,11 +679,6 @@ packages:
   '@asamuzakjp/dom-selector@2.0.2':
     resolution: {integrity: sha512-x1KXOatwofR6ZAYzXRBL5wrdV0vwNxlTCK9NCuLqAzQYARqGcvFwiJA6A1ERuh+dgeA4Dxm3JBYictIes+SqUQ==}
 
-  '@asteasolutions/zod-to-openapi@7.3.4':
-    resolution: {integrity: sha512-/2rThQ5zPi9OzVwes6U7lK1+Yvug0iXu25olp7S0XsYmOqnyMfxH7gdSQjn/+DSOHRg7wnotwGJSyL+fBKdnEA==}
-    peerDependencies:
-      zod: ^3.20.2
-
   '@babel/code-frame@7.29.7':
     resolution: {integrity: sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw==}
     engines: {node: '>=6.9.0'}
@@ -1093,19 +1006,8 @@ packages:
     resolution: {integrity: sha512-Vd/9EVDiu6PPJt9yAh6roZP6El1xHrdvIVGjyBsHR0RYwNHgL7FJPyIIW4fANJNG6FtyZfvlRPpFI4ZM/lubvw==}
     engines: {node: '>=18'}
 
-  '@drizzle-team/brocli@0.10.2':
-    resolution: {integrity: sha512-z33Il7l5dKjUgGULTqBsQBQwckHh5AbIuxhdsIxDDiZAzBOrZO6q9ogcWC65kU382AfynTfgNumVcNIjuIua6w==}
-
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
-
-  '@esbuild-kit/core-utils@3.3.2':
-    resolution: {integrity: sha512-sPRAnw9CdSsRmEtnsl2WXWdyquogVpB3yZ3dgwJfe8zrOzTsV7cJvmwrKVa+0ma5BoiGJ+BoqkMvawbayKUsqQ==}
-    deprecated: 'Merged into tsx: https://tsx.hirok.io'
-
-  '@esbuild-kit/esm-loader@2.6.5':
-    resolution: {integrity: sha512-FxEMIkJKnodyA1OaCUoEvbYRkoZlLZ4d/eXFu9Fh8CbBBgP5EmZxrfTRyN0qpXZ4vOvqnE5YdRdcrmUUXuU+dA==}
-    deprecated: 'Merged into tsx: https://tsx.hirok.io'
 
   '@esbuild/aix-ppc64@0.28.1':
     resolution: {integrity: sha512-Svl7tq8k/08+p6CXPpRjQ1fKX+1odH/BQbb48fV6fj3CWHhsoIOoY87w1oHXm0qEpkIK3ZfVgp0hed3XBXzXMQ==}
@@ -1337,29 +1239,11 @@ packages:
       react: ^18 || ^19 || ^19.0.0-rc
       react-dom: ^18 || ^19 || ^19.0.0-rc
 
-  '@hono/swagger-ui@0.5.2':
-    resolution: {integrity: sha512-7wxLKdb8h7JTdZ+K8DJNE3KXQMIpJejkBTQjrYlUWF28Z1PGOKw6kUykARe5NTfueIN37jbyG/sBYsbzXzG53A==}
-    peerDependencies:
-      hono: '*'
-
-  '@hono/zod-openapi@0.19.10':
-    resolution: {integrity: sha512-dpoS6DenvoJyvxtQ7Kd633FRZ/Qf74+4+o9s+zZI8pEqnbjdF/DtxIib08WDpCaWabMEJOL5TXpMgNEZvb7hpA==}
-    engines: {node: '>=16.0.0'}
-    peerDependencies:
-      hono: '>=4.3.6'
-      zod: '>=3.0.0'
-
   '@hono/zod-validator@0.2.2':
     resolution: {integrity: sha512-dSDxaPV70Py8wuIU2QNpoVEIOSzSXZ/6/B/h4xA7eOMz7+AarKTSGV8E6QwrdcCbBLkpqfJ4Q2TmBO0eP1tCBQ==}
     peerDependencies:
       hono: '>=3.9.0'
       zod: ^3.19.1
-
-  '@hono/zod-validator@0.7.2':
-    resolution: {integrity: sha512-ub5eL/NeZ4eLZawu78JpW/J+dugDAYhwqUIdp9KYScI6PZECij4Hx4UsrthlEUutqDDhPwRI0MscUfNkvn/mqQ==}
-    peerDependencies:
-      hono: '>=3.9.0'
-      zod: ^3.25.0 || ^4.0.0
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -2529,9 +2413,6 @@ packages:
     engines: {node: ^6 || ^7 || ^8 || ^9 || ^10 || ^11 || ^12 || >=13.7}
     hasBin: true
 
-  buffer-from@1.1.2:
-    resolution: {integrity: sha512-E+XQCRwSbaaiChtv6k6Dwgc+bx+Bs6vuKJHHl5kox/BaKbhiXzqQOwK4cO22yElGp2OCmjwVhT3HmxgyPGnJfQ==}
-
   buffer@6.0.3:
     resolution: {integrity: sha512-FTiCpNxtwiZZHEZbcbTIcZjERVICn9yq/pDFkTl95/AxzD1naBctN7YO68riM/gLSDY7sdrMby8hofADYuuqOA==}
 
@@ -2816,102 +2697,6 @@ packages:
     resolution: {integrity: sha512-uBq4egWHTcTt33a72vpSG0z3HnPuIl6NqYcTrKEg2azoEyl2hpW0zqlxysq2pK9HlDIHyHyakeYaYnSAwd8bow==}
     engines: {node: '>=12'}
 
-  drizzle-kit@0.31.4:
-    resolution: {integrity: sha512-tCPWVZWZqWVx2XUsVpJRnH9Mx0ClVOf5YUHerZ5so1OKSlqww4zy1R5ksEdGRcO3tM3zj0PYN6V48TbQCL1RfA==}
-    hasBin: true
-
-  drizzle-orm@0.45.2:
-    resolution: {integrity: sha512-kY0BSaTNYWnoDMVoyY8uxmyHjpJW1geOmBMdSSicKo9CIIWkSxMIj2rkeSR51b8KAPB7m+qysjuHme5nKP+E5Q==}
-    peerDependencies:
-      '@aws-sdk/client-rds-data': '>=3'
-      '@cloudflare/workers-types': '>=4'
-      '@electric-sql/pglite': '>=0.2.0'
-      '@libsql/client': '>=0.10.0'
-      '@libsql/client-wasm': '>=0.10.0'
-      '@neondatabase/serverless': '>=0.10.0'
-      '@op-engineering/op-sqlite': '>=2'
-      '@opentelemetry/api': ^1.4.1
-      '@planetscale/database': '>=1.13'
-      '@prisma/client': '*'
-      '@tidbcloud/serverless': '*'
-      '@types/better-sqlite3': '*'
-      '@types/pg': '*'
-      '@types/sql.js': '*'
-      '@upstash/redis': '>=1.34.7'
-      '@vercel/postgres': '>=0.8.0'
-      '@xata.io/client': '*'
-      better-sqlite3: '>=7'
-      bun-types: '*'
-      expo-sqlite: '>=14.0.0'
-      gel: '>=2'
-      knex: '*'
-      kysely: '*'
-      mysql2: '>=2'
-      pg: '>=8'
-      postgres: '>=3'
-      prisma: '*'
-      sql.js: '>=1'
-      sqlite3: '>=5'
-    peerDependenciesMeta:
-      '@aws-sdk/client-rds-data':
-        optional: true
-      '@cloudflare/workers-types':
-        optional: true
-      '@electric-sql/pglite':
-        optional: true
-      '@libsql/client':
-        optional: true
-      '@libsql/client-wasm':
-        optional: true
-      '@neondatabase/serverless':
-        optional: true
-      '@op-engineering/op-sqlite':
-        optional: true
-      '@opentelemetry/api':
-        optional: true
-      '@planetscale/database':
-        optional: true
-      '@prisma/client':
-        optional: true
-      '@tidbcloud/serverless':
-        optional: true
-      '@types/better-sqlite3':
-        optional: true
-      '@types/pg':
-        optional: true
-      '@types/sql.js':
-        optional: true
-      '@upstash/redis':
-        optional: true
-      '@vercel/postgres':
-        optional: true
-      '@xata.io/client':
-        optional: true
-      better-sqlite3:
-        optional: true
-      bun-types:
-        optional: true
-      expo-sqlite:
-        optional: true
-      gel:
-        optional: true
-      knex:
-        optional: true
-      kysely:
-        optional: true
-      mysql2:
-        optional: true
-      pg:
-        optional: true
-      postgres:
-        optional: true
-      prisma:
-        optional: true
-      sql.js:
-        optional: true
-      sqlite3:
-        optional: true
-
   dunder-proto@1.0.1:
     resolution: {integrity: sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==}
     engines: {node: '>= 0.4'}
@@ -2974,11 +2759,6 @@ packages:
   es-set-tostringtag@2.1.0:
     resolution: {integrity: sha512-j6vWzfrGVfyXxge+O0x5sh6cvxAog0a/4Rdd2K36zCMV5eJ+/+tOAngRO8cODMNWbVRdVlmGZQL2YS3yR8bIUA==}
     engines: {node: '>= 0.4'}
-
-  esbuild-register@3.6.0:
-    resolution: {integrity: sha512-H2/S7Pm8a9CL1uhp9OvjwrBh5Pvx0H8qVOxNu8Wed9Y7qv56MPtq+GGM8RJpq6glYJn9Wspr8uw7l55uyinNeg==}
-    peerDependencies:
-      esbuild: '>=0.28.1'
 
   esbuild@0.28.1:
     resolution: {integrity: sha512-HrJrvZv5ayxBzPfwphOoNzkzOIIlifzk0KJrGK2c8R4+LKpMtpYLQeUdjnwjWv/LZlkH2laZk+4w78pi99D4Vw==}
@@ -3764,9 +3544,6 @@ packages:
     resolution: {integrity: sha512-VXJjc87FScF88uafS3JllDgvAm+c/Slfz06lorj2uAY34rlUu0Nt+v8wreiImcrgAjjIHp1rXpTDlLOGw29WwQ==}
     engines: {node: '>=18'}
 
-  openapi3-ts@4.5.0:
-    resolution: {integrity: sha512-jaL+HgTq2Gj5jRcfdutgRGLosCy/hT8sQf6VOy+P+g36cZOjI1iukdPnijC+4CmeRzg/jEllJUboEic2FhxhtQ==}
-
   optionator@0.9.4:
     resolution: {integrity: sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g==}
     engines: {node: '>= 0.8.0'}
@@ -4184,13 +3961,6 @@ packages:
 
   source-map-js@1.2.2:
     resolution: {integrity: sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==}
-    engines: {node: '>=0.10.0'}
-
-  source-map-support@0.5.21:
-    resolution: {integrity: sha512-uBHU3L3czsIyYXKX88fdrGovxdSCoTGDRZ6SYXtSRxLZUzHg5P/66Ht6uoUlHu9EZod+inXhKo3qQgwXUT/y1w==}
-
-  source-map@0.6.1:
-    resolution: {integrity: sha512-UjgapumWlbMhkBgzT7Ykc5YXUT46F0iKu8SGXq0bcwP5dz/h0Plj6enJqjz1Zbq2l5WaqYnrVbwWOWMyF3F47g==}
     engines: {node: '>=0.10.0'}
 
   split2@4.2.0:
@@ -4717,11 +4487,6 @@ snapshots:
       css-tree: 2.3.1
       is-potential-custom-element-name: 1.0.1
 
-  '@asteasolutions/zod-to-openapi@7.3.4(zod@4.6.6)':
-    dependencies:
-      openapi3-ts: 4.5.0
-      zod: 4.6.6
-
   '@babel/code-frame@7.29.7':
     dependencies:
       '@babel/helper-validator-identifier': 7.29.7
@@ -4891,16 +4656,6 @@ snapshots:
       - kerberos
       - utf-8-validate
 
-  '@cloudflare/runtime-types@1.0.6(@types/node@20.19.9)':
-    dependencies:
-      miniflare: 5.20261216.0(@types/node@20.19.9)
-      workerd: 1.20261216.1
-    transitivePeerDependencies:
-      - '@types/node'
-      - bufferutil
-      - kerberos
-      - utf-8-validate
-
   '@cloudflare/runtime-types@1.0.6(@types/node@24.1.0)':
     dependencies:
       miniflare: 5.20261216.0(@types/node@24.1.0)
@@ -4926,23 +4681,6 @@ snapshots:
       miniflare: 5.20261216.0(@types/node@20.19.8)
       unenv: 2.0.0-rc.24
       vite: 7.3.8(@types/node@20.19.8)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3)
-      ws: 8.23.4
-    transitivePeerDependencies:
-      - '@types/node'
-      - bufferutil
-      - kerberos
-      - utf-8-validate
-      - workerd
-
-  '@cloudflare/vite-plugin@2.2.0(@types/node@20.19.9)(vite@7.3.8(@types/node@20.19.9)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3))(workerd@1.20261216.1)':
-    dependencies:
-      '@cloudflare/build-output-utils': 1.0.4
-      '@cloudflare/config': 1.3.0
-      '@cloudflare/runtime-types': 1.0.6(@types/node@20.19.9)
-      '@cloudflare/unenv-preset': 2.16.2(unenv@2.0.0-rc.24)(workerd@1.20261216.1)
-      miniflare: 5.20261216.0(@types/node@20.19.9)
-      unenv: 2.0.0-rc.24
-      vite: 7.3.8(@types/node@20.19.9)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3)
       ws: 8.23.4
     transitivePeerDependencies:
       - '@types/node'
@@ -5011,7 +4749,7 @@ snapshots:
       dotenv: 16.3.1
       undici: 7.30.1
     optionalDependencies:
-      vitest: 4.1.12(@types/node@20.19.8)(@vitest/coverage-v8@4.1.12)(jsdom@23.2.0)(vite@7.3.8(@types/node@20.19.8)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3))
+      vitest: 4.1.12(@types/node@24.1.0)(@vitest/coverage-v8@4.1.12)(jsdom@23.2.0)(vite@7.3.8(@types/node@24.1.0)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3))
 
   '@commitlint/cli@19.8.1(@types/node@24.1.0)(typescript@5.8.3)':
     dependencies:
@@ -5147,22 +4885,10 @@ snapshots:
 
   '@csstools/css-tokenizer@3.0.4': {}
 
-  '@drizzle-team/brocli@0.10.2': {}
-
   '@emnapi/runtime@1.11.3':
     dependencies:
       tslib: 2.8.1
     optional: true
-
-  '@esbuild-kit/core-utils@3.3.2':
-    dependencies:
-      esbuild: 0.28.1
-      source-map-support: 0.5.21
-
-  '@esbuild-kit/esm-loader@2.6.5':
-    dependencies:
-      '@esbuild-kit/core-utils': 3.3.2
-      get-tsconfig: 4.10.1
 
   '@esbuild/aix-ppc64@0.28.1':
     optional: true
@@ -5327,24 +5053,7 @@ snapshots:
       react-dom: 19.2.4(react@19.2.4)
       use-sync-external-store: 1.5.0(react@19.2.4)
 
-  '@hono/swagger-ui@0.5.2(hono@4.13.27)':
-    dependencies:
-      hono: 4.13.27
-
-  '@hono/zod-openapi@0.19.10(hono@4.13.27)(zod@4.6.6)':
-    dependencies:
-      '@asteasolutions/zod-to-openapi': 7.3.4(zod@4.6.6)
-      '@hono/zod-validator': 0.7.2(hono@4.13.27)(zod@4.6.6)
-      hono: 4.13.27
-      openapi3-ts: 4.5.0
-      zod: 4.6.6
-
   '@hono/zod-validator@0.2.2(hono@4.13.27)(zod@4.6.6)':
-    dependencies:
-      hono: 4.13.27
-      zod: 4.6.6
-
-  '@hono/zod-validator@0.7.2(hono@4.13.27)(zod@4.6.6)':
     dependencies:
       hono: 4.13.27
       zod: 4.6.6
@@ -6198,7 +5907,7 @@ snapshots:
       obug: 2.1.1
       std-env: 4.1.0
       tinyrainbow: 3.1.0
-      vitest: 4.1.12(@types/node@20.19.8)(@vitest/coverage-v8@4.1.12)(jsdom@23.2.0)(vite@7.3.8(@types/node@20.19.8)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3))
+      vitest: 4.1.12(@types/node@24.1.0)(@vitest/coverage-v8@4.1.12)(jsdom@23.2.0)(vite@7.3.8(@types/node@24.1.0)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3))
 
   '@vitest/expect@4.1.12':
     dependencies:
@@ -6216,14 +5925,6 @@ snapshots:
       magic-string: 0.30.21
     optionalDependencies:
       vite: 7.3.8(@types/node@20.19.8)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3)
-
-  '@vitest/mocker@4.1.12(vite@7.3.8(@types/node@20.19.9)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3))':
-    dependencies:
-      '@vitest/spy': 4.1.12
-      estree-walker: 3.0.3
-      magic-string: 0.30.21
-    optionalDependencies:
-      vite: 7.3.8(@types/node@20.19.9)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3)
 
   '@vitest/mocker@4.1.12(vite@7.3.8(@types/node@24.1.0)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3))':
     dependencies:
@@ -6419,8 +6120,6 @@ snapshots:
       node-releases: 2.0.54
       update-browserslist-db: 1.3.2(browserslist@4.28.8)
 
-  buffer-from@1.1.2: {}
-
   buffer@6.0.3:
     dependencies:
       base64-js: 1.5.1
@@ -6459,18 +6158,6 @@ snapshots:
       '@cloudflare/config': 1.3.0
       '@cloudflare/runtime-types': 1.0.6(@types/node@20.19.8)
       miniflare: 5.20261216.0(@types/node@20.19.8)
-    transitivePeerDependencies:
-      - '@types/node'
-      - bufferutil
-      - kerberos
-      - utf-8-validate
-
-  cf@1.2.0(@types/node@20.19.9):
-    dependencies:
-      '@cloudflare/build-output-utils': 1.0.4
-      '@cloudflare/config': 1.3.0
-      '@cloudflare/runtime-types': 1.0.6(@types/node@20.19.9)
-      miniflare: 5.20261216.0(@types/node@20.19.9)
     transitivePeerDependencies:
       - '@types/node'
       - bufferutil
@@ -6703,19 +6390,6 @@ snapshots:
 
   dotenv@16.6.1: {}
 
-  drizzle-kit@0.31.4:
-    dependencies:
-      '@drizzle-team/brocli': 0.10.2
-      '@esbuild-kit/esm-loader': 2.6.5
-      esbuild: 0.28.1
-      esbuild-register: 3.6.0(esbuild@0.28.1)
-    transitivePeerDependencies:
-      - supports-color
-
-  drizzle-orm@0.45.2(@cloudflare/workers-types@4.20250726.0):
-    optionalDependencies:
-      '@cloudflare/workers-types': 4.20250726.0
-
   dunder-proto@1.0.1:
     dependencies:
       call-bind-apply-helpers: 1.0.2
@@ -6766,13 +6440,6 @@ snapshots:
       get-intrinsic: 1.3.0
       has-tostringtag: 1.0.2
       hasown: 2.0.4
-
-  esbuild-register@3.6.0(esbuild@0.28.1):
-    dependencies:
-      debug: 4.4.3
-      esbuild: 0.28.1
-    transitivePeerDependencies:
-      - supports-color
 
   esbuild@0.28.1:
     optionalDependencies:
@@ -7563,10 +7230,6 @@ snapshots:
     dependencies:
       mimic-function: 5.0.1
 
-  openapi3-ts@4.5.0:
-    dependencies:
-      yaml: 2.8.3
-
   optionator@0.9.4:
     dependencies:
       deep-is: 0.1.4
@@ -8081,13 +7744,6 @@ snapshots:
 
   source-map-js@1.2.2: {}
 
-  source-map-support@0.5.21:
-    dependencies:
-      buffer-from: 1.1.2
-      source-map: 0.6.1
-
-  source-map@0.6.1: {}
-
   split2@4.2.0: {}
 
   stackback@0.0.2: {}
@@ -8398,21 +8054,6 @@ snapshots:
       tsx: 4.20.3
       yaml: 2.8.3
 
-  vite@7.3.8(@types/node@20.19.9)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3):
-    dependencies:
-      esbuild: 0.28.1
-      fdir: 6.5.0(picomatch@4.0.4)
-      picomatch: 4.0.4
-      postcss: 8.5.23
-      rollup: 4.62.0
-      tinyglobby: 0.2.17
-    optionalDependencies:
-      '@types/node': 20.19.9
-      fsevents: 2.3.3
-      jiti: 2.4.2
-      tsx: 4.20.3
-      yaml: 2.8.3
-
   vite@7.3.8(@types/node@24.1.0)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3):
     dependencies:
       esbuild: 0.28.1
@@ -8452,35 +8093,6 @@ snapshots:
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 20.19.8
-      '@vitest/coverage-v8': 4.1.12(vitest@4.1.12)
-      jsdom: 23.2.0
-    transitivePeerDependencies:
-      - msw
-
-  vitest@4.1.12(@types/node@20.19.9)(@vitest/coverage-v8@4.1.12)(jsdom@23.2.0)(vite@7.3.8(@types/node@20.19.9)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3)):
-    dependencies:
-      '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@7.3.8(@types/node@20.19.9)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3))
-      '@vitest/pretty-format': 4.1.12
-      '@vitest/runner': 4.1.12
-      '@vitest/snapshot': 4.1.12
-      '@vitest/spy': 4.1.12
-      '@vitest/utils': 4.1.12
-      es-module-lexer: 2.1.0
-      expect-type: 1.3.0
-      magic-string: 0.30.21
-      obug: 2.1.1
-      pathe: 2.0.3
-      picomatch: 4.0.4
-      std-env: 4.1.0
-      tinybench: 2.9.0
-      tinyexec: 1.2.4
-      tinyglobby: 0.2.17
-      tinyrainbow: 3.1.0
-      vite: 7.3.8(@types/node@20.19.9)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3)
-      why-is-node-running: 2.3.0
-    optionalDependencies:
-      '@types/node': 20.19.9
       '@vitest/coverage-v8': 4.1.12(vitest@4.1.12)
       jsdom: 23.2.0
     transitivePeerDependencies:

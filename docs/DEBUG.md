@@ -49,10 +49,6 @@ This document contains known issues, their solutions, and debugging tools for th
    - Check scores service status
    - View scores API documentation at `https://scores.mirubato.com/docs`
 
-4. **Dictionary API Health**: `https://dictionary.mirubato.com/health`
-   - Check dictionary service status
-   - View dictionary API documentation at `https://dictionary.mirubato.com/docs`
-
 ## Known Issues & Solutions
 
 ### 1. VexFlow "Too Many Ticks" Error

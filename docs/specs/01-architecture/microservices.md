@@ -1,6 +1,6 @@
 # Microservices Architecture
 
-**What**: Five independent Cloudflare Workers providing domain-specific functionality for music education.
+**What**: Four independent Cloudflare Workers providing domain-specific functionality for music education.
 
 **Why**:
 
@@ -18,13 +18,12 @@
 
 ## Service Inventory
 
-| Service     | Domain              | Port (Local) | Production URL          | Primary Bindings           |
-| ----------- | ------------------- | ------------ | ----------------------- | -------------------------- |
-| Frontend    | SPA + Static Assets | 4000¹        | mirubato.com            | ASSETS                     |
-| API         | Core Business Logic | 9797         | api.mirubato.com        | DB, KV, RATE_LIMITER       |
-| Scores      | Sheet Music         | 9788         | scores.mirubato.com     | DB, R2, AI, BROWSER, QUEUE |
-| Dictionary  | Music Terms         | 9799         | dictionary.mirubato.com | DB, KV, AI, QUEUE, R2      |
-| Sync Worker | Real-time Sync      | 8787         | sync.mirubato.com       | DB, SYNC_COORDINATOR       |
+| Service     | Domain              | Port (Local) | Production URL      | Primary Bindings           |
+| ----------- | ------------------- | ------------ | ------------------- | -------------------------- |
+| Frontend    | SPA + Static Assets | 4000¹        | mirubato.com        | ASSETS                     |
+| API         | Core Business Logic | 9797         | api.mirubato.com    | DB, KV, RATE_LIMITER       |
+| Scores      | Sheet Music         | 9788         | scores.mirubato.com | DB, R2, AI, BROWSER, QUEUE |
+| Sync Worker | Real-time Sync      | 8787         | sync.mirubato.com   | DB, SYNC_COORDINATOR       |
 
 ¹ Frontend dev server runs on port 5173 (Vite), Worker serves on 4000
 
@@ -210,71 +209,7 @@ URL/B64  Type Check  KV Limiter  AI/Browser  R2    D1 DB
 - Browser rendering: 30 second timeout
 - Rate limit: 1 import per 10 minutes (unauthenticated) with failure backoff and ban
 
-### 4. Dictionary Service
-
-**What**: AI-powered music terminology service with multi-language support.
-
-**Why**:
-
-- Dynamic content generation reduces manual curation
-- Semantic search enables concept discovery
-- Multi-language support for global users
-- Quality scoring ensures accurate definitions
-
-**How**:
-
-- AI models for definition generation and embeddings
-- KV cache for frequently accessed terms
-- Service-to-service auth with header tokens
-- Batch processing via queues and cron triggers
-
-**Code References**:
-
-- `dictionary/src/routes/dictionary.ts` — All v1 API routes
-- `dictionary/src/api/handlers/terms.ts` — Term generation and retrieval
-- `dictionary/src/api/handlers/search.ts` — Semantic search implementation
-- `dictionary/src/middleware/auth.ts:45-73` — Service auth validation
-- `dictionary/src/index.ts:68-105` — Queue and scheduled handlers
-- `dictionary/wrangler.toml` — Queue and cron trigger configuration
-
-**Core Endpoints** (all prefixed with `/api/v1`):
-
-```typescript
-// Terms
-GET    /api/v1/terms/:term
-POST   /api/v1/terms/:id/feedback
-
-// Search
-GET    /api/v1/search
-POST   /api/v1/search/semantic
-
-// Batch Operations
-POST   /api/v1/batch        // Bulk term operations
-POST   /api/v1/export       // Export definitions
-POST   /api/v1/enhance      // Enhance with AI (auth required)
-
-// Admin (service auth required)
-PUT    /api/v1/admin/terms/:term
-DELETE /api/v1/admin/terms/:id
-POST   /api/v1/admin/bulk
-POST   /api/v1/admin/seed/initialize
-POST   /api/v1/admin/seed/process
-```
-
-**Service Authentication**:
-
-- Header-based: `X-Service-Name` + `X-Service-Token`
-- Token validation: SHA-256 hash comparison
-- Not JWT-based (unlike user auth)
-
-**Operational Limits**:
-
-- AI generation: 500 tokens per definition
-- Semantic search: 100 results max
-- Cache TTL: 1 hour for popular terms
-- Batch size: 50 terms per request
-
-### 5. Sync Worker Service
+### 4. Sync Worker Service
 
 **What**: WebSocket server using Durable Objects for real-time per-user synchronization.
 
@@ -350,14 +285,12 @@ type: 'PING' | 'PONG' | 'WELCOME' | 'ERROR' | 'SYNC_RESPONSE'
 **How**:
 
 - User requests: JWT tokens in Authorization header
-- Service-to-service: Custom header tokens (Dictionary only, others planned)
 - Async work: Cloudflare Queues for PDF processing
 - Real-time: WebSocket with JWT query param
 
 **Code References**:
 
 - `api/src/api/middleware.ts:34-58` — JWT validation middleware
-- `dictionary/src/middleware/auth.ts:45-73` — Service token validation
 - `scores/src/api/handlers/import.ts` — Queue producer example
 - `sync-worker/src/index.ts:32-36` — WebSocket auth validation
 
@@ -366,10 +299,6 @@ type: 'PING' | 'PONG' | 'WELCOME' | 'ERROR' | 'SYNC_RESPONSE'
 ```typescript
 // User → API (JWT in cookie/header)
 Authorization: Bearer <jwt_token>
-
-// API → Dictionary (service headers)
-X-Service-Name: api
-X-Service-Token: <hashed_secret>
 
 // Scores → Queue (async processing)
 await env.PDF_QUEUE.send({ scoreId, operation: 'extract' })
@@ -400,7 +329,6 @@ ws://sync.mirubato.com/sync/ws?token=<jwt_token>
 
 - `api/src/api/handlers/health.ts` — Comprehensive health implementation
 - `scores/src/api/handlers/health.ts` — Storage and cache checks
-- `dictionary/src/api/handlers/health.ts` — AI and KV health
 - `sync-worker/src/index.ts:57-75` — WebSocket health endpoint
 
 **Health Check Response** (API example):
@@ -499,7 +427,6 @@ ws://sync.mirubato.com/sync/ws?token=<jwt_token>
 | ----------- | --------------------- | --------------- | ---------------------------- |
 | API         | D1 queries            | Connection pool | Prepared statements, indexes |
 | Scores      | AI processing         | Token limits    | Queue batching, caching      |
-| Dictionary  | AI generation         | API rate limits | KV cache, batch processing   |
 | Sync Worker | WebSocket connections | DO memory       | Per-user isolation           |
 | Frontend    | Bundle size           | Download time   | Code splitting, CDN cache    |
 
@@ -526,7 +453,6 @@ ws://sync.mirubato.com/sync/ws?token=<jwt_token>
 
 - Separate databases per service
 - JWT HS256 with 30-day tokens (HttpOnly cookies)
-- Service-specific auth tokens (Dictionary only)
 - Rate limiting at edge
 
 **Code References**:

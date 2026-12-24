@@ -64,13 +64,6 @@ This document defines Mirubato's deployment strategy using Cloudflare's automati
 - Production routes: `scores/wrangler.toml:181-184` — scores.mirubato.com
 - Production DB: `scores/wrangler.toml:185-188` — Scores production database
 
-#### Dictionary Service
-
-- Staging routes: `dictionary/wrangler.toml:25-27` — dictionary-staging.mirubato.com
-- Staging DB: `dictionary/wrangler.toml:29-33` — Dictionary staging database
-- Production routes: `dictionary/wrangler.toml:95-98` — dictionary.mirubato.com
-- Production DB: `dictionary/wrangler.toml:99-103` — Dictionary production database
-
 #### Sync Worker
 
 - Staging routes: `sync-worker/wrangler.toml:93-95` — sync-staging.mirubato.com
@@ -184,7 +177,6 @@ git push origin feature/your-feature
 # Deploy individual services to staging
 cd api && wrangler deploy --env staging
 cd scores && wrangler deploy --env staging
-cd dictionary && wrangler deploy --env staging
 cd sync-worker && wrangler deploy --env staging
 cd frontendv2 && wrangler deploy --env staging
 
@@ -213,7 +205,6 @@ Each service with D1 has its own migrations:
 
 - API: `api/migrations/` directory
 - Scores: `scores/migrations/` directory
-- Dictionary: `dictionary/migrations/` directory
 - Sync Worker: Uses API's D1 database (no separate migrations directory)
 
 ```bash
@@ -223,7 +214,6 @@ cd api && wrangler d1 migrations create DB "add_user_preferences"
 # Apply migrations per service
 cd api && pnpm run db:migrate:staging # also covers sync-worker
 cd scores && pnpm run db:migrate:staging
-cd dictionary && pnpm run db:migrate:staging
 ```
 
 #### Migration Safety
@@ -382,23 +372,21 @@ wrangler deploy --env production --compatibility-date "2024-11-01"
 
 - API health: `api/src/api/handlers/health.ts:76` — GET /health handler
 - Scores health: `scores/src/api/handlers/health.ts:77` — GET /health handler
-- Dictionary health: `dictionary/src/api/handlers/health.ts:41` — GET /health handler
 - Sync health: `sync-worker/src/index.ts:34-46` — GET /health handler
 
 **Health Check URLs**:
 
-| Service    | Staging                                        | Production                             |
-| ---------- | ---------------------------------------------- | -------------------------------------- |
-| API        | https://api-staging.mirubato.com/health        | https://api.mirubato.com/health        |
-| Scores     | https://scores-staging.mirubato.com/health     | https://scores.mirubato.com/health     |
-| Dictionary | https://dictionary-staging.mirubato.com/health | https://dictionary.mirubato.com/health |
-| Sync       | https://sync-staging.mirubato.com/health       | https://sync.mirubato.com/health       |
+| Service | Staging                                    | Production                         |
+| ------- | ------------------------------------------ | ---------------------------------- |
+| API     | https://api-staging.mirubato.com/health    | https://api.mirubato.com/health    |
+| Scores  | https://scores-staging.mirubato.com/health | https://scores.mirubato.com/health |
+| Sync    | https://sync-staging.mirubato.com/health   | https://sync.mirubato.com/health   |
 
 ### Deployment Verification
 
 ```bash
 # Quick health check after deployment
-for service in api scores dictionary sync; do
+for service in api scores sync; do
   echo "Checking $service..."
   curl -s https://$service.mirubato.com/health | jq '.status'
 done
@@ -565,7 +553,6 @@ cd api && wrangler --env production --dry-run
 # Manual backup per service
 cd api && wrangler d1 export DB --output "api-backup-$(date +%Y%m%d).sql" --env production
 cd scores && wrangler d1 export DB --output "scores-backup-$(date +%Y%m%d).sql" --env production
-cd dictionary && wrangler d1 export DB --output "dict-backup-$(date +%Y%m%d).sql" --env production
 cd sync-worker && wrangler d1 export DB --output "sync-backup-$(date +%Y%m%d).sql" --env production
 ```
 

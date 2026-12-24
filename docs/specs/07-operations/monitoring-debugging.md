@@ -48,7 +48,7 @@ Comprehensive monitoring, logging, and debugging strategy for distributed edge s
 ```json
 {
   "status": "healthy|degraded|unhealthy",
-  "service": "api|scores|dictionary|sync",
+  "service": "api|scores|sync",
   "version": "1.7.6",
   "environment": "production|staging|local",
   "timestamp": "ISO 8601",

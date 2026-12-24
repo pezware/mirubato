@@ -1,6 +1,6 @@
 /**
  * Rate Limiting Middleware for Cloudflare Workers
- * Supports multiple strategies: fixed window, tiered, sliding window, progressive
+ * Fixed window, counted in KV
  */
 
 import { Context, Next } from 'hono'
@@ -157,46 +157,6 @@ export function rateLimit(options: RateLimitOptions = {}) {
       console.error('Rate limit error:', error)
       await next()
     }
-  }
-}
-
-/**
- * Tiered rate limiting with different limits based on user type
- *
- * @example
- * ```ts
- * app.use('/api/*', tieredRateLimit({
- *   anonymous: { max: 30, windowMs: 60000 },
- *   authenticated: { max: 100, windowMs: 60000 },
- *   premium: { max: 500, windowMs: 60000 },
- * }))
- * ```
- */
-export function tieredRateLimit(tiers: {
-  anonymous?: RateLimitOptions
-  authenticated?: RateLimitOptions
-  premium?: RateLimitOptions
-}) {
-  return async (c: Context<{ Bindings: RateLimitEnv }>, next: Next) => {
-    const userId = c.get('userId' as never)
-    const userTier = (c.get('userTier' as never) || 'anonymous') as string
-
-    let options: RateLimitOptions | undefined
-
-    if (!userId && tiers.anonymous) {
-      options = tiers.anonymous
-    } else if (userId && userTier === 'premium' && tiers.premium) {
-      options = tiers.premium
-    } else if (userId && tiers.authenticated) {
-      options = tiers.authenticated
-    }
-
-    if (options) {
-      const middleware = rateLimit(options)
-      return await middleware(c, next)
-    }
-
-    await next()
   }
 }
 

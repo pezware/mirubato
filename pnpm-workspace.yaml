@@ -8,7 +8,6 @@ packages:
   - 'frontendv2'
   - 'api'
   - 'scores'
-  - 'dictionary'
   - 'sync-worker'
   - 'tools/debug-data-fix'
 onlyBuiltDependencies: []

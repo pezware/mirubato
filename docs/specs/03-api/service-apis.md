@@ -4,7 +4,7 @@ Status: 🚧 Experimental (parts planned)
 
 ## What
 
-Patterns and contracts for inter-service communication between API, Scores, Dictionary, and Sync services.
+Patterns and contracts for inter-service communication between API, Scores, and Sync services.
 
 ## Why
 
@@ -20,8 +20,8 @@ Patterns and contracts for inter-service communication between API, Scores, Dict
 ## Planned
 
 - Service tokens (JWT with `iss/sub/aud/scope`) via shared secret
-- Internal routes (e.g., `/internal/scores/...`, `/internal/dictionary/...`, `/internal/sync/...`) protected by service tokens
-- Aggregation/gateway patterns from API → Scores/Dictionary
+- Internal routes (e.g., `/internal/scores/...`, `/internal/sync/...`) protected by service tokens
+- Aggregation/gateway patterns from API → Scores
 - Circuit breaker and request tracing across services
 
 ## Failure Modes
@@ -33,7 +33,6 @@ Patterns and contracts for inter-service communication between API, Scores, Dict
 
 - API: `api/src/api/routes.ts`, `api/src/api/handlers/*`
 - Scores service: `scores/src` (public `/api/...` endpoints)
-- Dictionary service: `dictionary/src` (public `/api/...` endpoints)
 - Sync Worker: `sync-worker/src` (WebSocket handling)
 
 ## Related Documentation

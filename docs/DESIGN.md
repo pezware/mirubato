@@ -26,7 +26,6 @@ Mirubato is a comprehensive music education platform built on Cloudflare's edge 
 - **[Repertoire Management](./specs/05-features/repertoire.md)** - Track progress from planned to performance-ready
 - **[Sheet Music Library](./specs/05-features/scorebook.md)** - PDF management with AI extraction and IMSLP integration
 - **[Practice Tools](./specs/05-features/practice-tools.md)** - Metronome, Circle of Fifths, Practice Counter
-- **[Music Dictionary](./specs/05-features/dictionary.md)** - AI-powered definitions in 6 languages
 
 ## Architecture & Technology
 
