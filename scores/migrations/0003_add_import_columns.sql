@@ -6,20 +6,15 @@
 -- Add created_by column (may already exist)
 ALTER TABLE scores ADD COLUMN created_by TEXT;
 
--- Add new columns for import feature (may already exist)
-ALTER TABLE scores ADD COLUMN subtitle TEXT;
-ALTER TABLE scores ADD COLUMN year INTEGER;
-ALTER TABLE scores ADD COLUMN description TEXT;
-ALTER TABLE scores ADD COLUMN file_name TEXT;
-ALTER TABLE scores ADD COLUMN source_url TEXT;
-ALTER TABLE scores ADD COLUMN imported_at DATETIME;
-ALTER TABLE scores ADD COLUMN ai_metadata TEXT; -- JSON
+-- Rendering status, which 0004 onwards expect
+ALTER TABLE scores ADD COLUMN processing_status TEXT DEFAULT 'pending';
+ALTER TABLE scores ADD COLUMN processing_error TEXT;
+
+-- The import columns and their indexes come in 0006
 
 -- Create indexes (safe to run multiple times)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_scores_slug ON scores(slug);
 CREATE INDEX IF NOT EXISTS idx_scores_processing_status ON scores(processing_status);
-CREATE INDEX IF NOT EXISTS idx_scores_source_url ON scores(source_url);
-CREATE INDEX IF NOT EXISTS idx_scores_imported_at ON scores(imported_at);
 
 -- Update existing records to have slugs based on ID (safe for production)
 UPDATE scores 
