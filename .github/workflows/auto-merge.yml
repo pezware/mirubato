@@ -6,7 +6,7 @@ name: Auto-merge
 #
 # SECURITY: pull_request_target runs this file and the script as they are on
 # main, so a pull request cannot change its own rules. Never check out or run
-# the pull request's code here, because the job holds the app's private key.
+# the pull request's code here, because the job can act as the merge app.
 on:
   pull_request_target:
     branches: [main]
@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write # signs in as the merge app, so no private key is stored
 
 concurrency:
   group: auto-merge-${{ github.event.pull_request.number }}
@@ -22,8 +23,8 @@ jobs:
   auto-merge:
     name: Approve and enable auto-merge
     runs-on: ubuntu-latest
-    # Holds the app's key and admits only main, so a workflow that somebody
-    # changes on a branch can't read it.
+    # The app trusts only this workflow on main, in this environment. The
+    # environment admits only main, so a branch can't act as the app.
     environment: auto-merge
     if: |
       !github.event.pull_request.draft &&
@@ -44,7 +45,6 @@ jobs:
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.MERGE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.MERGE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
           permission-members: read
