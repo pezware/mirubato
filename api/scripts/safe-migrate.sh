@@ -87,11 +87,20 @@ fi
 
 print_info "🚀 Starting safe migration for $ENVIRONMENT environment"
 
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+# Stop before touching anything if old migrations would run again
+print_step "Checking migration history..."
+if ! tsx scripts/check-migration-history.ts "$ENVIRONMENT"; then
+    print_error "Migration history check failed. Nothing was changed."
+    exit 1
+fi
+
 # Step 1: Create backup (unless skipped)
 if [ "$SKIP_BACKUP" = false ]; then
     print_step "Creating database backup..."
     
-    SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+    SCRIPT_DIR="$PWD/scripts"
     if [ -f "$SCRIPT_DIR/backup-database.sh" ]; then
         if "$SCRIPT_DIR/backup-database.sh" --env "$ENVIRONMENT" --dir "$BACKUP_DIR"; then
             print_info "✓ Backup completed successfully"
@@ -107,11 +116,7 @@ else
     print_warn "⚠️  Skipping backup as requested (NOT RECOMMENDED)"
 fi
 
-# Step 2: Show pending migrations
-print_step "Checking pending migrations..."
-echo ""
-
-# Step 3: Run migrations
+# Step 2: Run migrations
 print_step "Running migrations..."
 if wrangler d1 migrations apply DB --env "$ENVIRONMENT" --remote; then
     print_info "✅ Migrations completed successfully!"
@@ -129,7 +134,7 @@ else
     exit 1
 fi
 
-# Step 4: Verify database integrity (basic check)
+# Step 3: Verify database integrity (basic check)
 print_step "Verifying database integrity..."
 
 # Get database name based on environment
@@ -151,7 +156,7 @@ for table in $TABLES_TO_CHECK; do
         print_info "  ✓ Table $table is accessible"
     else
         print_error "  ✗ Table $table is NOT accessible"
-        ((FAILED_CHECKS++))
+        FAILED_CHECKS=$((FAILED_CHECKS + 1))
     fi
 done
 
