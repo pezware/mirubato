@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { authMiddleware, type Variables } from '../middleware'
 import type { Env } from '../../index'
 import { generateNormalizedScoreId } from '../../utils/scoreIdNormalizer'
-import { saveSyncRecords, type SyncRecord } from '../../utils/syncStore'
+import { changeSyncRecords, type SyncRecord } from '../../utils/syncStore'
 import { editTimeAfter } from '@mirubato/utils'
 
 export const piecesHandler = new Hono<{ Bindings: Env; Variables: Variables }>()
@@ -32,10 +32,11 @@ piecesHandler.put('/update-name', authMiddleware, async c => {
     const body = await c.req.json()
     const { oldPiece, newPiece } = updatePieceNameSchema.parse(body)
 
-    // Query all sync_data for the user
-    // Use JSON extraction to properly search within the pieces array
-    const stmt = c.env.DB.prepare(
-      `
+    const readRenamed = async () => {
+      // Query all sync_data for the user
+      // Use JSON extraction to properly search within the pieces array
+      const stmt = c.env.DB.prepare(
+        `
       SELECT entity_id, data, updated_at
       FROM sync_data
       WHERE user_id = ?
@@ -43,81 +44,81 @@ piecesHandler.put('/update-name', authMiddleware, async c => {
       AND deleted_at IS NULL
       AND json_extract(data, '$.pieces') IS NOT NULL
     `
-    ).bind(user.id)
+      ).bind(user.id)
 
-    const results = await stmt.all()
-    const renamed: SyncRecord[] = []
-    console.warn(
-      `[Pieces] Found ${results.results?.length || 0} logbook entries to check`
-    )
-    console.warn(`[Pieces] Looking for pieces matching:`, oldPiece)
+      const results = await stmt.all()
+      const renamed: SyncRecord[] = []
+      console.warn(
+        `[Pieces] Found ${results.results?.length || 0} logbook entries to check`
+      )
+      console.warn(`[Pieces] Looking for pieces matching:`, oldPiece)
 
-    // Update each matching entry
-    for (const row of results.results || []) {
-      try {
-        const data = JSON.parse(row.data as string)
-        let wasUpdated = false
+      // Update each matching entry
+      for (const row of results.results || []) {
+        try {
+          const data = JSON.parse(row.data as string)
+          let wasUpdated = false
 
-        // Update pieces array
-        if (data.pieces && Array.isArray(data.pieces)) {
-          data.pieces = data.pieces.map((piece: Record<string, unknown>) => {
-            if (
-              piece.title === oldPiece.title &&
-              (piece.composer || '') === (oldPiece.composer || '')
-            ) {
-              wasUpdated = true
-              console.warn(
-                `[Pieces] Updating piece in entry ${row.entity_id}: "${oldPiece.title}" → "${newPiece.title}"`
-              )
-              return {
-                ...piece,
-                title: newPiece.title,
-                composer: newPiece.composer || null,
+          // Update pieces array
+          if (data.pieces && Array.isArray(data.pieces)) {
+            data.pieces = data.pieces.map((piece: Record<string, unknown>) => {
+              if (
+                piece.title === oldPiece.title &&
+                (piece.composer || '') === (oldPiece.composer || '')
+              ) {
+                wasUpdated = true
+                console.warn(
+                  `[Pieces] Updating piece in entry ${row.entity_id}: "${oldPiece.title}" → "${newPiece.title}"`
+                )
+                return {
+                  ...piece,
+                  title: newPiece.title,
+                  composer: newPiece.composer || null,
+                }
               }
-            }
-            return piece
-          })
-        }
+              return piece
+            })
+          }
 
-        // Also update scoreId if it matches the old piece
-        const oldScoreId = generateNormalizedScoreId(
-          oldPiece.title,
-          oldPiece.composer
-        )
-        const newScoreId = generateNormalizedScoreId(
-          newPiece.title,
-          newPiece.composer
-        )
+          // Also update scoreId if it matches the old piece
+          const oldScoreId = generateNormalizedScoreId(
+            oldPiece.title,
+            oldPiece.composer
+          )
+          const newScoreId = generateNormalizedScoreId(
+            newPiece.title,
+            newPiece.composer
+          )
 
-        if (data.scoreId === oldScoreId) {
-          data.scoreId = newScoreId
-          wasUpdated = true
-          console.warn(
-            `[Pieces] Updating scoreId in entry ${row.entity_id}: "${oldScoreId}" → "${newScoreId}"`
+          if (data.scoreId === oldScoreId) {
+            data.scoreId = newScoreId
+            wasUpdated = true
+            console.warn(
+              `[Pieces] Updating scoreId in entry ${row.entity_id}: "${oldScoreId}" → "${newScoreId}"`
+            )
+          }
+
+          if (wasUpdated) {
+            renamed.push({
+              entityType: 'logbook_entry',
+              entityId: row.entity_id as string,
+              data: {
+                ...data,
+                updatedAt: editTimeAfter(data, row.updated_at as string),
+              },
+            })
+          }
+        } catch (error) {
+          console.error(
+            `[Pieces] Error processing entry ${row.entity_id}:`,
+            error
           )
         }
-
-        if (wasUpdated) {
-          renamed.push({
-            entityType: 'logbook_entry',
-            entityId: row.entity_id as string,
-            data: {
-              ...data,
-              updatedAt: editTimeAfter(data, row.updated_at as string),
-            },
-          })
-        }
-      } catch (error) {
-        console.error(
-          `[Pieces] Error processing entry ${row.entity_id}:`,
-          error
-        )
       }
-    }
 
-    // An entry that was edited or deleted since it was read stays as it is
-    const saved = await saveSyncRecords(c.env.DB, user.id, renamed)
-    const updatedCount = saved.filter(r => r.action === 'updated').length
+      return renamed
+    }
+    const updatedCount = await changeSyncRecords(c.env.DB, user.id, readRenamed)
 
     return c.json({
       success: true,

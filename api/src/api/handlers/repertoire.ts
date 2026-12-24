@@ -12,7 +12,7 @@ import {
   normalizeExistingScoreId,
   isCanonicalScoreId,
 } from '../../utils/scoreIdNormalizer'
-import { saveSyncRecords } from '../../utils/syncStore'
+import { changeSyncRecords } from '../../utils/syncStore'
 import { editTimeAfter } from '@mirubato/utils'
 
 // Status changes live in the logbook as history, not practice. Older ones were
@@ -417,18 +417,17 @@ repertoireHandler.delete('/:scoreId/dissociate', async c => {
          AND entity_type = 'logbook_entry' 
          AND deleted_at IS NULL
          AND json_extract(data, '$.scoreId') IN (${repPlaceholders})`
-    const logs = await c.env.DB.prepare(logSql)
-      .bind(userId, ...candidates)
-      .all()
+    const readEntries = async () => {
+      const { results } = await c.env.DB.prepare(logSql)
+        .bind(userId, ...candidates)
+        .all<{ entity_id: string; data: string; updated_at: string }>()
+      return results
+    }
+    const logbookEntries = await readEntries()
 
     const repertoireItem = (repertoireItems.results?.[0] || undefined) as
       | Record<string, unknown>
       | undefined
-    const logbookEntries = (logs.results || []) as Array<{
-      entity_id: string
-      data: string
-      updated_at: string
-    }>
 
     if (!repertoireItem) {
       throw new NotFoundError('Repertoire item not found')
@@ -462,7 +461,7 @@ repertoireHandler.delete('/:scoreId/dissociate', async c => {
     }
 
     // Update all logbook entries to remove scoreId and embed piece data
-    const unlinkedEntries = logbookEntries.map(entry => {
+    const unlink = (entry: (typeof logbookEntries)[number]) => {
       const entryData = JSON.parse(entry.data)
 
       // Remove scoreId and ensure piece data is embedded
@@ -497,8 +496,10 @@ repertoireHandler.delete('/:scoreId/dissociate', async c => {
           updatedAt: editTimeAfter(entryData, entry.updated_at),
         },
       }
-    })
-    await saveSyncRecords(c.env.DB, userId, unlinkedEntries)
+    }
+    await changeSyncRecords(c.env.DB, userId, async () =>
+      (await readEntries()).map(unlink)
+    )
 
     // Remove any matching repertoire items (canonical or corrupted)
     const delPlaceholders = candidates.map(() => '?').join(', ')

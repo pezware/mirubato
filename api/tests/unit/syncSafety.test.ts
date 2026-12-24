@@ -453,14 +453,17 @@ describe('sync safety on a real D1 database', () => {
         { method: 'PUT', db }
       )
 
-    it('does not overwrite an edit that arrives during a rename', async () => {
+    it('renames the newer copy if an edit arrives during a rename', async () => {
       await push({ entries: [entry('e1', T1)] })
       const result = await rename(
         interleave(() => push({ entries: [entry('e1', T2)] }))
       )
 
-      expect((await pull()).entries[0].notes).toBe(`notes at ${T2}`)
-      expect(result.updatedCount).toBe(0)
+      expect((await pull()).entries[0]).toMatchObject({
+        notes: `notes at ${T2}`,
+        pieces: [{ title: 'Ballade' }],
+      })
+      expect(result.updatedCount).toBe(1)
     })
 
     it('does not restore an entry that is deleted during a rename', async () => {

@@ -980,9 +980,8 @@ export class SyncCoordinator implements DurableObject {
       } catch (error) {
         console.error('❌ Failed to persist planning event:', error)
       }
-      // The change lost to a newer one. Its event needs the plan or occurrence
-      // that it is about.
-      if (!event.plan && !event.occurrence) return
+      // Everything in the event lost to newer changes
+      if (!event.plan && !event.occurrence && !event.occurrences?.length) return
     } else if (typeof event.seq === 'number') {
       sequence = event.seq
     }

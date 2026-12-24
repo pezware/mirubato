@@ -107,6 +107,25 @@ export async function saveSyncRecords(
   return results
 }
 
+/**
+ * Make a change to stored records on the server, such as a rename. `readChanged`
+ * reads the records and returns the changed copies. It is called again if a
+ * device edited one of them meanwhile. Returns how many were updated.
+ */
+export async function changeSyncRecords(
+  db: D1Database,
+  userId: string,
+  readChanged: () => Promise<SyncRecord[]>
+): Promise<number> {
+  let updated = 0
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const results = await saveSyncRecords(db, userId, await readChanged())
+    updated += results.filter(({ action }) => action === 'updated').length
+    if (!results.some(({ action }) => action === 'stale')) return updated
+  }
+  throw new Error('Could not change the records: they keep changing')
+}
+
 async function saveChunk(
   db: D1Database,
   userId: string,

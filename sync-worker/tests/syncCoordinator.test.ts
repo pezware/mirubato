@@ -241,6 +241,23 @@ describe('SyncCoordinator on a real D1 database', () => {
     expect(phone.received).toEqual([])
   })
 
+  it('passes on new occurrences of a plan that has a newer edit', async () => {
+    const [phone, laptop] = [connect('phone'), connect('laptop')]
+    await phone.send({ type: 'PLAN_CREATED', plan: plan('new', T2) })
+    phone.received.length = 0
+    await laptop.send({
+      type: 'PLAN_UPDATED',
+      plan: plan('old', T1),
+      occurrences: [
+        { id: 'o1', planId: 'p1', status: 'scheduled', updatedAt: T1 },
+      ],
+    })
+
+    const [event] = phone.received
+    expect(event).toMatchObject({ occurrences: [{ id: 'o1' }] })
+    expect(event).not.toHaveProperty('plan')
+  })
+
   it('keeps the newest edit when two arrive at the same moment', async () => {
     const [phone, laptop] = [connect('phone'), connect('laptop')]
     await phone.send({ type: 'ENTRY_CREATED', entry: entry('e1', T0) })
