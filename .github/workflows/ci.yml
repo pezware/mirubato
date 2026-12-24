@@ -321,8 +321,12 @@ jobs:
         id: review
         if: steps.decide.outputs.needed == 'true'
         run: |
-          [ -n "$ANTHROPIC_API_KEY" ] || unset ANTHROPIC_API_KEY
-          [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || unset CLAUDE_CODE_OAUTH_TOKEN
+          # The CLI would prefer the API key, so pass it only without a token
+          if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            unset ANTHROPIC_API_KEY
+          else
+            unset CLAUDE_CODE_OAUTH_TOKEN
+          fi
           npm install --silent --no-save --ignore-scripts --prefix "$RUNNER_TEMP/cli" \
             "@anthropic-ai/claude-code-linux-x64@$CLI_VERSION"
           "$RUNNER_TEMP/cli/node_modules/@anthropic-ai/claude-code-linux-x64/claude" \
