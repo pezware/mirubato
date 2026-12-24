@@ -78,9 +78,6 @@ This happens when the local database is missing columns from recent migrations.
 **Solution**:
 
 ```bash
-# Fix migration conflicts (if needed)
-./scripts/fix-local-migrations.sh
-
 # Run migrations
 npm run db:migrate
 

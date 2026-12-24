@@ -34,9 +34,6 @@ export default defineConfig(({ mode }) => {
           env: {
             API_URL: bindings.text('http://api-mirubato.localhost:9797'),
             SCORES_URL: bindings.text('http://scores-mirubato.localhost:9788'),
-            DICTIONARY_URL: bindings.text(
-              'http://dictionary-mirubato.localhost:9799'
-            ),
             ASSETS: bindings.assets(),
           },
         },
@@ -52,7 +49,6 @@ export default defineConfig(({ mode }) => {
           // the top-level routes; this worker is served from workers.dev only.
           env: {
             API_URL: bindings.text('http://localhost:8787'),
-            DICTIONARY_URL: bindings.text('http://localhost:9799'),
             ASSETS: bindings.assets(),
           },
         },
@@ -68,9 +64,6 @@ export default defineConfig(({ mode }) => {
           env: {
             API_URL: bindings.text('https://api-staging.mirubato.com'),
             SCORES_URL: bindings.text('https://scores-staging.mirubato.com'),
-            DICTIONARY_URL: bindings.text(
-              'https://dictionary-staging.mirubato.com'
-            ),
             ASSETS: bindings.assets(),
           },
         },
@@ -86,7 +79,6 @@ export default defineConfig(({ mode }) => {
           env: {
             API_URL: bindings.text('https://api.mirubato.com'),
             SCORES_URL: bindings.text('https://scores.mirubato.com'),
-            DICTIONARY_URL: bindings.text('https://dictionary.mirubato.com'),
             ASSETS: bindings.assets(),
           },
         },

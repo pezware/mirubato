@@ -119,6 +119,7 @@
     "voice": "聲樂"
   },
   "language": "語言",
+  "languageLoadError": "無法載入該語言。請檢查網路連線後再試一次。",
   "less": "更少",
   "light": "淺色",
   "loading": "載入中...",

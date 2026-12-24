@@ -33,6 +33,7 @@ Runs D1 migrations with automatic backup. This is the recommended way to run mig
 
 **Features:**
 
+- Stops if the database has no record of an old migration (`check-migration-history.ts`)
 - Automatic backup before migration
 - Production safety checks
 - Database integrity verification

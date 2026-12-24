@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 import { execSync } from 'child_process'
@@ -64,9 +64,34 @@ const cloudflarePlugins =
     ? [(await import('@cloudflare/vite-plugin')).cloudflare()]
     : []
 
+// Fails the build if the first page load would download code that should load on
+// demand. A change to manualChunks or a dependency can cause that silently.
+const keepFirstLoadSmall = (): Plugin => ({
+  name: 'keep-first-load-small',
+  apply: 'build',
+  generateBundle(_options, bundle) {
+    const visit = (fileName: string, seen: Set<string>) => {
+      const chunk = bundle[fileName]
+      if (seen.has(fileName) || chunk?.type !== 'chunk') return seen
+      seen.add(fileName)
+      chunk.imports.forEach(imported => visit(imported, seen))
+      return seen
+    }
+    for (const file of Object.values(bundle)) {
+      if (file.type !== 'chunk' || !file.isEntry) continue
+      const lazy = [...visit(file.fileName, new Set())].filter(name =>
+        /\/(pdf-vendor|locale-)/.test(name)
+      )
+      if (lazy.length > 0) {
+        this.error(`${file.fileName} loads ${lazy.join(', ')} at startup`)
+      }
+    }
+  },
+})
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), ...cloudflarePlugins],
+  plugins: [react(), keepFirstLoadSmall(), ...cloudflarePlugins],
   define: {
     __BUILD_INFO__: JSON.stringify(getBuildInfo()),
   },
@@ -96,8 +121,29 @@ export default defineConfig({
       maxParallelFileOps: 2,
       output: {
         manualChunks(id) {
+          // One file per language, except English, which is in the main bundle
+          const language = id.match(/\/src\/locales\/([^/]+)\//)?.[1]
+          if (language && language !== 'en') {
+            return `locale-${language}`
+          }
+
+          // Shared helpers would otherwise land in a lazy chunk (such as
+          // pdf-vendor) and make every page download it
+          if (
+            id.includes('commonjsHelpers') ||
+            id.includes('vite/preload-helper')
+          ) {
+            return 'react-vendor'
+          }
+
           // Vendor chunk splitting - keep React ecosystem together
           if (id.includes('node_modules')) {
+            // The PDF viewer loads only in Scorebook. This comes before the
+            // React check, which would match react-pdf
+            if (id.includes('pdfjs-dist') || id.includes('react-pdf')) {
+              return 'pdf-vendor'
+            }
+
             // Keep React and React-DOM together to avoid conflicts
             if (
               id.includes('react') ||
@@ -125,11 +171,6 @@ export default defineConfig({
             }
             if (id.includes('tone')) {
               return 'tone-vendor'
-            }
-
-            // PDF.js should be loaded separately
-            if (id.includes('pdfjs-dist')) {
-              return 'pdf-vendor'
             }
 
             // Utilities
@@ -175,12 +216,11 @@ export default defineConfig({
       'react-router-dom',
       'vexflow',
       'tone',
-      'pdfjs-dist',
+      'react-pdf',
       'zustand',
       'axios',
       'date-fns',
     ],
-    exclude: ['pdfjs-dist/build/pdf.worker.mjs'],
   },
   // Ensure PDF.js worker is properly handled
   worker: {

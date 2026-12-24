@@ -1,5 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useState, useRef, useEffect } from 'react'
+import { switchLanguage } from '../i18n/config'
+import { showToast } from '../utils/toastManager'
 
 const languages = [
   { code: 'en', name: 'English', flag: '🇺🇸' },
@@ -11,7 +13,7 @@ const languages = [
 ]
 
 export default function LanguageSwitcher() {
-  const { i18n } = useTranslation()
+  const { t, i18n } = useTranslation('common')
   const [isOpen, setIsOpen] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
 
@@ -32,9 +34,11 @@ export default function LanguageSwitcher() {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
-  const handleLanguageChange = (languageCode: string) => {
-    i18n.changeLanguage(languageCode)
+  const handleLanguageChange = async (languageCode: string) => {
     setIsOpen(false)
+    if (!(await switchLanguage(languageCode))) {
+      showToast(t('languageLoadError'), 'error')
+    }
   }
 
   return (

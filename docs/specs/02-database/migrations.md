@@ -60,27 +60,31 @@ wrangler d1 migrations create DB "add_normalized_id_column"
 
 ## Applying Migrations
 
-**Environment Progression**:
+**Environment Progression** (in `api/` or `scores/`):
 
 ```bash
 # 1. Local (Miniflare/SQLite)
-wrangler d1 migrations apply DB --local
+pnpm run db:migrate
 
 # 2. Staging (remote D1)
-wrangler d1 migrations apply DB --env staging
+pnpm run db:migrate:staging
 
 # 3. Production (remote D1)
-wrangler d1 migrations apply DB --env production
+pnpm run db:migrate:production
 ```
+
+Wrangler uses a local database unless it gets `--remote`, so prefer these scripts to typing the command.
+
+In the API service, the staging and production scripts run `scripts/safe-migrate.sh`. It checks the migration history, makes a backup, and then applies what is pending. The check stops if the database has no record of one of the migrations up to 0011, because running an old one again can delete user data. `pnpm run db:check:production` runs only the check and changes nothing.
 
 **Verification**:
 
 ```bash
 # List applied migrations
-wrangler d1 migrations list DB --env production
+wrangler d1 migrations list DB --env production --remote
 
 # Query database directly
-wrangler d1 execute DB --command "SELECT * FROM d1_migrations" --env production
+wrangler d1 execute DB --command "SELECT * FROM d1_migrations" --env production --remote
 ```
 
 ## Migration Patterns

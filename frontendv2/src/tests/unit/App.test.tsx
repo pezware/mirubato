@@ -19,10 +19,6 @@ vi.mock('../../utils/migrations/lowercaseMigration', () => ({
   runLowercaseMigration: vi.fn(),
 }))
 
-vi.mock('../../utils/pdfWorkerSetup', () => ({
-  setupPdfWorker: vi.fn(),
-}))
-
 vi.mock('../../modules/auto-logging', () => ({
   AutoLoggingProvider: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
@@ -45,6 +41,10 @@ vi.mock('../../pages/Logbook', () => ({
 
 vi.mock('../../pages/AuthVerify', () => ({
   default: () => <div data-testid="auth-verify-page">Auth Verify Page</div>,
+}))
+
+vi.mock('../../pages/Toolbox', () => ({
+  default: () => <div data-testid="toolbox-page">Toolbox Page</div>,
 }))
 
 // Mock ProtectedRoute to just render children
@@ -142,6 +142,21 @@ describe('App', () => {
     )
 
     expect(screen.getByTestId('home-page')).toBeInTheDocument()
+  })
+
+  it.each([
+    '/dictionary',
+    '/dictionary/en/allegro',
+    '/dictionary/de/Tempo%20I',
+  ])('should redirect the old link %s to the toolbox', async path => {
+    window.history.pushState({}, '', path)
+
+    render(<App />)
+
+    expect(await screen.findByTestId('toolbox-page')).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/toolbox')
+
+    window.history.pushState({}, '', '/')
   })
 
   it('should call initialization in correct order', async () => {

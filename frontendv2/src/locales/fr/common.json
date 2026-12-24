@@ -119,6 +119,7 @@
     "voice": "Voix"
   },
   "language": "Langue",
+  "languageLoadError": "Impossible de charger cette langue. Vérifiez votre connexion et réessayez.",
   "less": "Moins",
   "light": "Clair",
   "loading": "Chargement...",
