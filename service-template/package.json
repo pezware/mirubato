@@ -27,7 +27,7 @@
     "@hono/swagger-ui": "^0.5.2",
     "@hono/zod-openapi": "^0.19.10",
     "drizzle-orm": "^0.45.2",
-    "hono": "^4.12.18",
+    "hono": "^4.13.26",
     "jose": "^5.10.0",
     "zod": "^4.6.6"
   },
