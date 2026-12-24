@@ -1,11 +1,8 @@
 import { Hono } from 'hono'
 import type { Env } from '../../index'
 import { authMiddleware, validateBody, type Variables } from '../middleware'
-import {
-  DatabaseHelpers,
-  calculateChecksum,
-  generateId,
-} from '../../utils/database'
+import { DatabaseHelpers, generateId } from '../../utils/database'
+import { saveSyncRecords, type SyncRecord } from '../../utils/syncStore'
 import {
   schemas,
   parseRecurrenceRule,
@@ -139,23 +136,26 @@ syncHandler.post('/push', validateBody(schemas.syncChanges), async c => {
       reason: string
     }> = []
 
-    // Track duplicate prevention stats
     const stats = {
       entriesProcessed: 0,
-      duplicatesPrevented: 0,
       goalsProcessed: 0,
       practicePlansProcessed: 0,
       planOccurrencesProcessed: 0,
       planTemplatesProcessed: 0,
     }
 
-    const planEventIndex = new Map<string, number>()
-    const planEvents: Array<{
-      type: 'PLAN_CREATED' | 'PLAN_UPDATED'
-      plan: Record<string, unknown>
-      occurrences: Record<string, unknown>[]
-      seqs: number[]
-    }> = []
+    // Everything to save, plans before their occurrences
+    const records: SyncRecord[] = []
+
+    const planEvents = new Map<
+      string,
+      {
+        type: 'PLAN_CREATED' | 'PLAN_UPDATED'
+        plan: Record<string, unknown>
+        occurrences: Record<string, unknown>[]
+        seqs: number[]
+      }
+    >()
     const occurrenceCompletionEvents: Array<{
       occurrence: Record<string, unknown>
       seq?: number
@@ -204,18 +204,8 @@ syncHandler.post('/push', validateBody(schemas.syncChanges), async c => {
             timestampFields.updated_at = timestampFields.updatedAt
           }
 
-          // Check if this is a deletion request
-          if (transformedEntry.deletedAt) {
-            // Handle soft delete more efficiently
-            await db.softDeleteSyncData(
-              userId,
-              'logbook_entry',
-              transformedEntry.id,
-              transformedEntry.deletedAt as string
-            )
-
-            stats.entriesProcessed++
-          } else {
+          // A deletion needs no normalizing
+          if (!transformedEntry.deletedAt) {
             // Normalize enum fields to lowercase for database compatibility
             if (
               transformedEntry.instrument &&
@@ -283,6 +273,7 @@ syncHandler.post('/push', validateBody(schemas.syncChanges), async c => {
 
             // Normalize scoreTitle and scoreComposer if present (for backward compatibility)
             if (
+              !transformedEntry.scoreId &&
               transformedEntry.scoreTitle &&
               typeof transformedEntry.scoreTitle === 'string'
             ) {
@@ -297,23 +288,14 @@ syncHandler.post('/push', validateBody(schemas.syncChanges), async c => {
               // Add the normalized scoreId to the entry
               transformedEntry.scoreId = normalizedScoreId
             }
-
-            const checksum = await calculateChecksum(transformedEntry)
-
-            const result = await db.upsertSyncData({
-              userId,
-              entityType: 'logbook_entry',
-              entityId: transformedEntry.id,
-              data: transformedEntry,
-              checksum,
-              deviceId,
-            })
-
-            stats.entriesProcessed++
-            if (result.action === 'duplicate_prevented') {
-              stats.duplicatesPrevented++
-            }
           }
+
+          records.push({
+            entityType: 'logbook_entry',
+            entityId: transformedEntry.id,
+            data: transformedEntry,
+          })
+          stats.entriesProcessed++
         } catch (entryError) {
           // Error: Failed to process entry
           // Continue processing other entries but track the error
@@ -343,13 +325,11 @@ syncHandler.post('/push', validateBody(schemas.syncChanges), async c => {
           }
 
           if (transformedPlan.deletedAt) {
-            await db.softDeleteSyncData(
-              userId,
-              'practice_plan',
-              transformedPlan.id as string,
-              transformedPlan.deletedAt as string
-            )
-
+            records.push({
+              entityType: 'practice_plan',
+              entityId: transformedPlan.id,
+              data: transformedPlan,
+            })
             stats.practicePlansProcessed++
             continue
           }
@@ -411,46 +391,12 @@ syncHandler.post('/push', validateBody(schemas.syncChanges), async c => {
             }
           }
 
-          const checksum = await calculateChecksum(transformedPlan)
-
-          const result = await db.upsertSyncData({
-            userId,
+          records.push({
             entityType: 'practice_plan',
-            entityId: transformedPlan.id as string,
+            entityId: transformedPlan.id,
             data: transformedPlan,
-            checksum,
-            deviceId,
           })
-
           stats.practicePlansProcessed++
-
-          if (
-            (result.action === 'created' || result.action === 'updated') &&
-            transformedPlan.id
-          ) {
-            const eventType =
-              result.action === 'created' ? 'PLAN_CREATED' : 'PLAN_UPDATED'
-            const recordIndex = planEventIndex.get(transformedPlan.id as string)
-
-            if (recordIndex !== undefined) {
-              const existing = planEvents[recordIndex]
-              existing.plan = transformedPlan
-              if (typeof result.seq === 'number') {
-                existing.seqs.push(result.seq)
-              }
-            } else {
-              planEventIndex.set(
-                transformedPlan.id as string,
-                planEvents.length
-              )
-              planEvents.push({
-                type: eventType,
-                plan: transformedPlan,
-                occurrences: [],
-                seqs: typeof result.seq === 'number' ? [result.seq] : [],
-              })
-            }
-          }
         } catch (planError) {
           conflicts.push({
             entityId: plan.id,
@@ -486,13 +432,11 @@ syncHandler.post('/push', validateBody(schemas.syncChanges), async c => {
           }
 
           if (transformedOccurrence.deletedAt) {
-            await db.softDeleteSyncData(
-              userId,
-              'plan_occurrence',
-              transformedOccurrence.id as string,
-              transformedOccurrence.deletedAt as string
-            )
-
+            records.push({
+              entityType: 'plan_occurrence',
+              entityId: transformedOccurrence.id,
+              data: transformedOccurrence,
+            })
             stats.planOccurrencesProcessed++
             continue
           }
@@ -512,40 +456,12 @@ syncHandler.post('/push', validateBody(schemas.syncChanges), async c => {
             timestampFields.updated_at = timestampFields.updatedAt
           }
 
-          const checksum = await calculateChecksum(transformedOccurrence)
-
-          const result = await db.upsertSyncData({
-            userId,
+          records.push({
             entityType: 'plan_occurrence',
-            entityId: transformedOccurrence.id as string,
+            entityId: transformedOccurrence.id,
             data: transformedOccurrence,
-            checksum,
-            deviceId,
           })
-
           stats.planOccurrencesProcessed++
-
-          if (result.action === 'created' || result.action === 'updated') {
-            if (planLinkFields.plan_id) {
-              const recordIndex = planEventIndex.get(planLinkFields.plan_id)
-              if (recordIndex !== undefined) {
-                planEvents[recordIndex].occurrences.push(transformedOccurrence)
-                if (typeof result.seq === 'number') {
-                  planEvents[recordIndex].seqs.push(result.seq)
-                }
-              }
-            }
-
-            if (
-              transformedOccurrence.status === 'completed' &&
-              !transformedOccurrence.deletedAt
-            ) {
-              occurrenceCompletionEvents.push({
-                occurrence: transformedOccurrence,
-                seq: result.seq,
-              })
-            }
-          }
         } catch (occurrenceError) {
           conflicts.push({
             entityId: occurrence.id,
@@ -574,15 +490,12 @@ syncHandler.post('/push', validateBody(schemas.syncChanges), async c => {
             transformedTemplate.authorId = userId
           }
 
-          // Handle soft delete
           if (transformedTemplate.deletedAt) {
-            await db.softDeleteSyncData(
-              userId,
-              'plan_template',
-              transformedTemplate.id as string,
-              transformedTemplate.deletedAt as string
-            )
-
+            records.push({
+              entityType: 'plan_template',
+              entityId: transformedTemplate.id,
+              data: transformedTemplate,
+            })
             stats.planTemplatesProcessed++
             continue
           }
@@ -646,17 +559,11 @@ syncHandler.post('/push', validateBody(schemas.syncChanges), async c => {
             }
           }
 
-          const checksum = await calculateChecksum(transformedTemplate)
-
-          await db.upsertSyncData({
-            userId,
+          records.push({
             entityType: 'plan_template',
-            entityId: transformedTemplate.id as string,
+            entityId: transformedTemplate.id,
             data: transformedTemplate,
-            checksum,
-            deviceId,
           })
-
           stats.planTemplatesProcessed++
         } catch (templateError) {
           conflicts.push({
@@ -677,35 +584,52 @@ syncHandler.post('/push', validateBody(schemas.syncChanges), async c => {
         id: string
         [key: string]: unknown
       }>) {
-        try {
-          const checksum = await calculateChecksum(goal)
-
-          await db.upsertSyncData({
-            userId,
-            entityType: 'goal',
-            entityId: goal.id,
-            data: goal,
-            checksum,
-            deviceId,
-          })
-
-          stats.goalsProcessed++
-        } catch (goalError) {
-          // Error: Failed to process goal
-          // Continue processing other goals but track the error
-          conflicts.push({
-            entityId: goal.id,
-            entityType: 'goal',
-            reason:
-              goalError instanceof Error ? goalError.message : 'Unknown error',
-          })
-        }
+        records.push({ entityType: 'goal', entityId: goal.id, data: goal })
+        stats.goalsProcessed++
       }
     }
 
+    // A database error fails the whole push, so that the app sends it again
+    const results = await saveSyncRecords(c.env.DB, userId, records, deviceId)
+
+    const rejected: Array<{
+      entityId: string
+      entityType: string
+      reason: 'stale' | 'deleted'
+    }> = []
+
+    records.forEach(({ entityType, entityId, data }, index) => {
+      const { action, seq } = results[index]
+
+      if (action === 'stale' || action === 'deleted') {
+        rejected.push({ entityId, entityType, reason: action })
+        return
+      }
+      if (action === 'unchanged' || seq === undefined || data.deletedAt) {
+        return
+      }
+
+      if (entityType === 'practice_plan') {
+        planEvents.set(entityId, {
+          type: action === 'created' ? 'PLAN_CREATED' : 'PLAN_UPDATED',
+          plan: data,
+          occurrences: planEvents.get(entityId)?.occurrences ?? [],
+          seqs: [...(planEvents.get(entityId)?.seqs ?? []), seq],
+        })
+      } else if (entityType === 'plan_occurrence') {
+        const planEvent = planEvents.get(data.plan_id as string)
+        planEvent?.occurrences.push(data)
+        planEvent?.seqs.push(seq)
+
+        if (data.status === 'completed') {
+          occurrenceCompletionEvents.push({ occurrence: data, seq })
+        }
+      }
+    })
+
     const planningBroadcastEvents: PlanningBroadcastEvent[] = []
 
-    for (const candidate of planEvents) {
+    for (const candidate of planEvents.values()) {
       const validSeqs = candidate.seqs.filter(seq =>
         Number.isFinite(seq)
       ) as number[]
@@ -819,24 +743,15 @@ syncHandler.post('/push', validateBody(schemas.syncChanges), async c => {
     const newSyncToken = generateId('sync')
     await db.updateSyncMetadata(userId, newSyncToken)
 
-    // Log sync event if we have the tracking
-    if (
-      deviceId &&
-      (stats.entriesProcessed > 0 ||
-        stats.practicePlansProcessed > 0 ||
-        stats.planOccurrencesProcessed > 0 ||
-        stats.goalsProcessed > 0)
-    ) {
-      // Stats logged implicitly through return value
-    }
-
     return {
       success: true,
       syncToken: newSyncToken,
       conflicts,
+      // Copies that were not saved, because the server has a newer edit or the
+      // record was deleted
+      rejected,
       stats: {
         entriesProcessed: stats.entriesProcessed,
-        duplicatesPrevented: stats.duplicatesPrevented,
         goalsProcessed: stats.goalsProcessed,
         practicePlansProcessed: stats.practicePlansProcessed,
         planOccurrencesProcessed: stats.planOccurrencesProcessed,
@@ -927,76 +842,43 @@ syncHandler.post('/batch', validateBody(schemas.syncBatch), async c => {
   const db = new DatabaseHelpers(c.env.DB)
 
   try {
-    let uploaded = 0
-    let downloaded = 0
-    const conflicts = []
-
-    // Get current cloud data for comparison
+    const sent = new Set(entities.map(({ type, id }) => `${type}:${id}`))
     const cloudData = await db.getSyncData(userId)
-    const cloudMap = new Map()
+    const cloudRows = cloudData.results as Array<{
+      entity_type: string
+      entity_id: string
+      version: number
+    }>
+    const cloudVersions = new Map(
+      cloudRows.map(row => [`${row.entity_type}:${row.entity_id}`, row.version])
+    )
 
-    for (const item of (
-      cloudData as {
-        results: Array<{
-          entity_type: string
-          entity_id: string
-          checksum: string
-          version: number
-          data: string | unknown
-        }>
-      }
-    ).results) {
-      const key = `${item.entity_type}:${item.entity_id}`
-      cloudMap.set(key, {
-        checksum: item.checksum,
-        version: item.version,
-        data: JSON.parse(item.data as string),
-      })
-    }
+    const results = await saveSyncRecords(
+      c.env.DB,
+      userId,
+      entities.map(({ type, id, data }) => ({
+        entityType: type,
+        entityId: id,
+        data: data as Record<string, unknown>,
+      }))
+    )
 
-    // Process incoming entities
-    for (const entity of entities) {
-      const key = `${entity.type}:${entity.id}`
-      const cloudEntity = cloudMap.get(key)
-
-      if (!cloudEntity) {
-        // New entity - upload
-        await db.upsertSyncData({
-          userId,
-          entityType: entity.type,
-          entityId: entity.id,
-          data: entity.data,
-          checksum: entity.checksum,
-          version: 1,
-        })
-        uploaded++
-      } else if (cloudEntity.checksum !== entity.checksum) {
-        // Conflict - use last-write-wins
-        if (entity.version >= cloudEntity.version) {
-          await db.upsertSyncData({
-            userId,
-            entityType: entity.type,
-            entityId: entity.id,
-            data: entity.data,
-            checksum: entity.checksum,
-            version: entity.version + 1,
-          })
-          uploaded++
-        } else {
-          conflicts.push({
-            entityId: entity.id,
-            localVersion: entity.version,
-            remoteVersion: cloudEntity.version,
-          })
-        }
-      }
-
-      // Mark as processed
-      cloudMap.delete(key)
-    }
-
-    // Remaining cloud entities are new to local
-    downloaded = cloudMap.size
+    const uploaded = results.filter(
+      ({ action }) => action === 'created' || action === 'updated'
+    ).length
+    const conflicts = entities
+      .filter((_, index) =>
+        ['stale', 'deleted'].includes(results[index].action)
+      )
+      .map(({ type, id, version }) => ({
+        entityId: id,
+        localVersion: version,
+        remoteVersion: cloudVersions.get(`${type}:${id}`),
+      }))
+    // Cloud entities that the client did not send are new to it
+    const downloaded = [...cloudVersions.keys()].filter(
+      key => !sent.has(key)
+    ).length
 
     // Update sync metadata
     const newSyncToken = generateId('sync')

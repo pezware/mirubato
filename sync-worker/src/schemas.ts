@@ -36,7 +36,7 @@ const MoodType = z.enum([
 
 // Piece schema for nested objects
 const PieceSchema = z.object({
-  id: z.string().optional(),
+  id: z.string().nullable().optional(),
   title: z.string(),
   composer: z.string().nullable().optional(),
   measures: z.string().nullable().optional(),
@@ -146,7 +146,8 @@ export const LogbookEntrySchema = z.object({
   timestamp: TimestampSchema,
   duration: z.number().int().min(0),
   type: LogbookEntryType,
-  instrument: InstrumentType,
+  // Status changes have no instrument
+  instrument: InstrumentType.nullable().optional(),
   pieces: z.array(PieceSchema).default([]),
   techniques: z.array(z.string()).default([]),
   // Support both goal_ids and goalIds
@@ -167,10 +168,10 @@ export const LogbookEntrySchema = z.object({
   deletedAt: z.string().nullable().optional(), // Support frontend's deletedAt
   device_id: z.string().nullable().optional(),
   // Frontend-specific fields
-  scoreId: z.string().optional(),
-  scoreTitle: z.string().optional(),
-  scoreComposer: z.string().optional(),
-  autoTracked: z.boolean().optional(),
+  scoreId: z.string().nullable().optional(),
+  scoreTitle: z.string().nullable().optional(),
+  scoreComposer: z.string().nullable().optional(),
+  autoTracked: z.boolean().nullable().optional(),
 })
 
 // Repertoire Item schema

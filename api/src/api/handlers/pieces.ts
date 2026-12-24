@@ -3,6 +3,8 @@ import { z } from 'zod'
 import { authMiddleware, type Variables } from '../middleware'
 import type { Env } from '../../index'
 import { generateNormalizedScoreId } from '../../utils/scoreIdNormalizer'
+import { saveSyncRecords, type SyncRecord } from '../../utils/syncStore'
+import { nextEditTime } from '@mirubato/utils'
 
 export const piecesHandler = new Hono<{ Bindings: Env; Variables: Variables }>()
 
@@ -34,16 +36,17 @@ piecesHandler.put('/update-name', authMiddleware, async c => {
     // Use JSON extraction to properly search within the pieces array
     const stmt = c.env.DB.prepare(
       `
-      SELECT id, entity_type, data, updated_at
+      SELECT entity_id, data
       FROM sync_data
       WHERE user_id = ?
       AND entity_type = 'logbook_entry'
+      AND deleted_at IS NULL
       AND json_extract(data, '$.pieces') IS NOT NULL
     `
     ).bind(user.id)
 
     const results = await stmt.all()
-    let updatedCount = 0
+    const renamed: SyncRecord[] = []
     console.warn(
       `[Pieces] Found ${results.results?.length || 0} logbook entries to check`
     )
@@ -64,7 +67,7 @@ piecesHandler.put('/update-name', authMiddleware, async c => {
             ) {
               wasUpdated = true
               console.warn(
-                `[Pieces] Updating piece in entry ${row.id}: "${oldPiece.title}" → "${newPiece.title}"`
+                `[Pieces] Updating piece in entry ${row.entity_id}: "${oldPiece.title}" → "${newPiece.title}"`
               )
               return {
                 ...piece,
@@ -90,40 +93,28 @@ piecesHandler.put('/update-name', authMiddleware, async c => {
           data.scoreId = newScoreId
           wasUpdated = true
           console.warn(
-            `[Pieces] Updating scoreId in entry ${row.id}: "${oldScoreId}" → "${newScoreId}"`
+            `[Pieces] Updating scoreId in entry ${row.entity_id}: "${oldScoreId}" → "${newScoreId}"`
           )
         }
 
-        // If the entry was updated, save it back
         if (wasUpdated) {
-          data.updatedAt = new Date().toISOString()
-
-          const updateStmt = c.env.DB.prepare(
-            `
-            WITH next_seq AS (
-              UPDATE sync_sequence
-              SET current_value = current_value + 1
-              WHERE id = 1
-              RETURNING current_value
-            )
-            UPDATE sync_data
-            SET data = ?, updated_at = ?, seq = (SELECT current_value FROM next_seq)
-            WHERE id = ? AND user_id = ?
-          `
-          ).bind(
-            JSON.stringify(data),
-            new Date().toISOString(),
-            row.id,
-            user.id
-          )
-
-          await updateStmt.run()
-          updatedCount++
+          renamed.push({
+            entityType: 'logbook_entry',
+            entityId: row.entity_id as string,
+            data: { ...data, updatedAt: nextEditTime(data) },
+          })
         }
       } catch (error) {
-        console.error(`[Pieces] Error processing entry ${row.id}:`, error)
+        console.error(
+          `[Pieces] Error processing entry ${row.entity_id}:`,
+          error
+        )
       }
     }
+
+    // An entry that got a newer edit or was deleted meanwhile stays as it is
+    const saved = await saveSyncRecords(c.env.DB, user.id, renamed)
+    const updatedCount = saved.filter(r => r.action === 'updated').length
 
     return c.json({
       success: true,

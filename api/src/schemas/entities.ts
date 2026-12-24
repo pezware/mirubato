@@ -31,13 +31,21 @@ export const GoalType = z.enum([
   'repertoire',
   'custom',
 ])
-export const GoalStatus = z.enum(['active', 'completed', 'abandoned'])
+export const GoalStatus = z.enum([
+  'active',
+  'completed',
+  'abandoned',
+  'paused',
+  'cancelled',
+])
 
 // Piece schema for logbook entries
 export const PieceSchema = z.object({
   id: z.string().optional(),
   title: z.string(),
-  composer: z.string().optional(),
+  composer: z.string().nullable().optional(),
+  measures: z.string().nullable().optional(),
+  tempo: z.number().nullable().optional(),
   duration: z.number().optional(),
 })
 
@@ -77,6 +85,11 @@ export const LogbookEntrySchema = z.object({
   deleted_at: z.string().nullable().optional(),
   deletedAt: z.string().nullable().optional(), // Support frontend's deletedAt
   device_id: z.string().nullable().optional(),
+  // Link to a piece. Zod drops fields that are not listed here.
+  scoreId: z.string().nullable().optional(),
+  scoreTitle: z.string().nullable().optional(),
+  scoreComposer: z.string().nullable().optional(),
+  autoTracked: z.boolean().nullable().optional(),
 })
 
 // Goal schema
@@ -92,6 +105,15 @@ export const GoalSchema = z.object({
   status: GoalStatus.default('active'),
   created_at: z.string(), // ISO datetime string
   updated_at: z.string(), // ISO datetime string
+  // The app's own names. Zod drops fields that are not listed here.
+  targetDate: z.string().nullable().optional(),
+  progress: z.number().optional(),
+  milestones: z.array(z.record(z.string(), z.unknown())).optional(),
+  linkedEntries: z.array(z.string()).optional(),
+  createdAt: z.string().optional(),
+  updatedAt: z.string().optional(),
+  completedAt: z.string().nullable().optional(),
+  deletedAt: z.string().nullable().optional(),
 })
 
 // Notification settings schema

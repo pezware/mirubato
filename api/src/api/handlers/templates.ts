@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import type { D1Database } from '@cloudflare/workers-types'
 import { nanoid } from 'nanoid'
 import { authMiddleware, validateBody, type Variables } from '../middleware'
-import { DatabaseHelpers, calculateChecksum } from '../../utils/database'
+import { saveSyncRecords } from '../../utils/syncStore'
 import type { Env } from '../../index'
 import {
   PlanOccurrenceSchema,
@@ -304,8 +304,6 @@ templatesHandler.post(
     >
 
     try {
-      const db = new DatabaseHelpers(c.env.DB)
-
       // 1. Fetch the template from database
       // Templates can be from any user (public templates), so we query without user restriction
       const templateRecord = await c.env.DB.prepare(
@@ -433,26 +431,19 @@ templatesHandler.post(
       }
 
       // 4. Save plan and occurrence via sync infrastructure
-      const planChecksum = await calculateChecksum(newPlan)
-      const occurrenceChecksum = await calculateChecksum(newOccurrence)
-
-      await db.upsertSyncData({
+      await saveSyncRecords(
+        c.env.DB,
         userId,
-        entityType: 'practice_plan',
-        entityId: planId,
-        data: newPlan,
-        checksum: planChecksum,
-        deviceId,
-      })
-
-      await db.upsertSyncData({
-        userId,
-        entityType: 'plan_occurrence',
-        entityId: occurrenceId,
-        data: newOccurrence,
-        checksum: occurrenceChecksum,
-        deviceId,
-      })
+        [
+          { entityType: 'practice_plan', entityId: planId, data: newPlan },
+          {
+            entityType: 'plan_occurrence',
+            entityId: occurrenceId,
+            data: newOccurrence,
+          },
+        ],
+        deviceId
+      )
 
       // 5. Increment adoption count on template with retry logic
       // This is non-blocking: errors are logged but don't fail the main request
@@ -462,15 +453,18 @@ templatesHandler.post(
           adoptionCount: (template.adoptionCount || 0) + 1,
           updatedAt: now,
         }
-        const templateChecksum = await calculateChecksum(updatedTemplate)
-        await db.upsertSyncData({
-          userId: template.authorId, // Update in author's namespace
-          entityType: 'plan_template',
-          entityId: templateId,
-          data: updatedTemplate,
-          checksum: templateChecksum,
-          deviceId,
-        })
+        await saveSyncRecords(
+          c.env.DB,
+          template.authorId, // Update in author's namespace
+          [
+            {
+              entityType: 'plan_template',
+              entityId: templateId,
+              data: updatedTemplate,
+            },
+          ],
+          deviceId
+        )
         console.warn(
           `[Templates] Adoption count incremented for template ${templateId}`
         )

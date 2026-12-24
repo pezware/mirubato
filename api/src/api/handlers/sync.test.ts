@@ -10,12 +10,12 @@ import type { D1Database } from '@cloudflare/workers-types'
 const mockDbInstance = {
   getSyncData: vi.fn(),
   getSyncMetadata: vi.fn(),
-  upsertSyncData: vi.fn(),
   updateSyncMetadata: vi.fn(),
 }
 
-const { mockBroadcastPlanningEvents } = vi.hoisted(() => ({
+const { mockBroadcastPlanningEvents, mockSaveSyncRecords } = vi.hoisted(() => ({
   mockBroadcastPlanningEvents: vi.fn(),
+  mockSaveSyncRecords: vi.fn(),
 }))
 
 // Mock dependencies (use function keyword for Vitest 4.0 constructor mocks)
@@ -24,7 +24,11 @@ vi.mock('../../utils/database', () => ({
     return mockDbInstance
   }),
   generateId: vi.fn(() => 'test-id-123'),
-  calculateChecksum: vi.fn(() => 'test-checksum-abc'),
+}))
+
+// The rules for saving are tested on a real database in syncSafety.test.ts
+vi.mock('../../utils/syncStore', () => ({
+  saveSyncRecords: mockSaveSyncRecords,
 }))
 
 vi.mock('../../services/syncWorkerBroadcaster', () => ({
@@ -70,7 +74,7 @@ describe('Sync Handlers', () => {
     vi.clearAllMocks()
     mockDbInstance.getSyncData.mockReset()
     mockDbInstance.getSyncMetadata.mockReset()
-    mockDbInstance.upsertSyncData.mockReset()
+    mockSaveSyncRecords.mockReset()
     mockDbInstance.updateSyncMetadata.mockReset()
 
     // Clear app instance
@@ -156,12 +160,7 @@ describe('Sync Handlers', () => {
 
   describe('POST /api/sync/push', () => {
     it('should successfully push entries', async () => {
-      mockDbInstance.upsertSyncData.mockResolvedValue({
-        id: 'sync-id',
-        entity_id: 'entry_1750717972797_0suwq20o8',
-        action: 'created',
-        seq: 1,
-      })
+      mockSaveSyncRecords.mockResolvedValue([{ action: 'created', seq: 1 }])
       mockDbInstance.updateSyncMetadata.mockResolvedValue(undefined)
 
       const testEntry = {
@@ -204,33 +203,35 @@ describe('Sync Handlers', () => {
       expect(data.syncToken).toBeTruthy()
       expect(data.conflicts).toEqual([])
 
-      // Verify upsertSyncData was called correctly
-      // Note: fields are transformed and normalized
-      expect(mockDbInstance.upsertSyncData).toHaveBeenCalledWith({
-        userId: 'test-user-123',
-        entityType: 'logbook_entry',
-        entityId: testEntry.id,
-        data: expect.objectContaining({
-          goal_ids: [],
-          user_id: 'test-user-123',
-          instrument: 'piano',
-          createdAt: testEntry.createdAt,
-          updatedAt: testEntry.updatedAt,
-          created_at: testEntry.createdAt,
-          updated_at: testEntry.updatedAt,
-        }),
-        checksum: 'test-checksum-abc',
-        deviceId: undefined,
-      })
+      // Fields are transformed and normalized before they are saved
+      expect(mockSaveSyncRecords).toHaveBeenCalledWith(
+        expect.anything(),
+        'test-user-123',
+        [
+          {
+            entityType: 'logbook_entry',
+            entityId: testEntry.id,
+            data: expect.objectContaining({
+              goal_ids: [],
+              user_id: 'test-user-123',
+              instrument: 'piano',
+              createdAt: testEntry.createdAt,
+              updatedAt: testEntry.updatedAt,
+              created_at: testEntry.createdAt,
+              updated_at: testEntry.updatedAt,
+            }),
+          },
+        ],
+        undefined
+      )
     })
 
     it('should handle multiple entries and goals', async () => {
-      mockDbInstance.upsertSyncData.mockResolvedValue({
-        id: 'sync-id',
-        entity_id: 'test-id',
-        action: 'created',
-        seq: 1,
-      })
+      mockSaveSyncRecords.mockResolvedValue([
+        { action: 'created', seq: 1 },
+        { action: 'created', seq: 2 },
+        { action: 'created', seq: 3 },
+      ])
       mockDbInstance.updateSyncMetadata.mockResolvedValue(undefined)
 
       const testGoal = {
@@ -258,24 +259,17 @@ describe('Sync Handlers', () => {
       } as Env)
 
       expect(res.status).toBe(200)
-      expect(mockDbInstance.upsertSyncData).toHaveBeenCalledTimes(3)
+      // One call saves everything
+      expect(mockSaveSyncRecords).toHaveBeenCalledOnce()
+      expect(mockSaveSyncRecords.mock.calls[0][2]).toHaveLength(3)
       expect(mockDbInstance.updateSyncMetadata).toHaveBeenCalledOnce()
     })
 
     it('should include plan identifiers when broadcasting planning occurrences', async () => {
-      mockDbInstance.upsertSyncData
-        .mockResolvedValueOnce({
-          id: 'sync-plan-id',
-          entity_id: 'plan-123',
-          action: 'created',
-          seq: 41,
-        })
-        .mockResolvedValueOnce({
-          id: 'sync-occurrence-id',
-          entity_id: 'occurrence-456',
-          action: 'created',
-          seq: 42,
-        })
+      mockSaveSyncRecords.mockResolvedValue([
+        { action: 'created', seq: 41 },
+        { action: 'created', seq: 42 },
+      ])
 
       mockDbInstance.updateSyncMetadata.mockResolvedValue(undefined)
 
@@ -383,12 +377,7 @@ describe('Sync Handlers', () => {
     })
 
     it('should accept both goalIds and goal_ids field names', async () => {
-      mockDbInstance.upsertSyncData.mockResolvedValue({
-        id: 'sync-id',
-        entity_id: 'entry-test',
-        action: 'created',
-        seq: 1,
-      })
+      mockSaveSyncRecords.mockResolvedValue([{ action: 'created', seq: 1 }])
       mockDbInstance.updateSyncMetadata.mockResolvedValue(undefined)
 
       const testEntry = {
@@ -429,22 +418,20 @@ describe('Sync Handlers', () => {
       expect(data.success).toBe(true)
 
       // Verify it processes correctly
-      expect(mockDbInstance.upsertSyncData).toHaveBeenCalledWith(
-        expect.objectContaining({
+      expect(mockSaveSyncRecords.mock.calls[0][2]).toEqual([
+        {
           entityType: 'logbook_entry',
           entityId: testEntry.id,
           data: expect.objectContaining({
             goal_ids: ['goal-1', 'goal-2'],
             user_id: 'test-user-123',
           }),
-        })
-      )
+        },
+      ])
     })
 
-    it('should handle database errors gracefully', async () => {
-      mockDbInstance.upsertSyncData.mockRejectedValue(
-        new Error('Database error')
-      )
+    it('should fail the push on a database error, so that it is sent again', async () => {
+      mockSaveSyncRecords.mockRejectedValue(new Error('Database error'))
 
       const req = new Request('http://localhost/api/sync/push', {
         method: 'POST',
@@ -464,16 +451,10 @@ describe('Sync Handlers', () => {
         ENVIRONMENT: 'development',
       } as Env)
 
-      // The endpoint should return 200 but with conflicts listed
-      expect(res.status).toBe(200)
-
-      const data = (await res.json()) as Record<string, unknown>
-      expect(data.success).toBe(true)
-      expect(data.conflicts as unknown[]).toHaveLength(1)
-      expect((data.conflicts as unknown[])[0]).toMatchObject({
-        entityId: 'entry-1',
-        entityType: 'logbook_entry',
-        reason: 'Database error',
+      expect(res.status).toBe(500)
+      expect(await res.json()).toMatchObject({
+        success: false,
+        error: 'Database error',
       })
     })
   })
@@ -491,7 +472,7 @@ describe('Sync Handlers', () => {
           },
         ],
       })
-      mockDbInstance.upsertSyncData.mockResolvedValue(undefined)
+      mockSaveSyncRecords.mockResolvedValue([{ action: 'created', seq: 2 }])
       mockDbInstance.updateSyncMetadata.mockResolvedValue(undefined)
 
       const req = new Request('http://localhost/api/sync/batch', {

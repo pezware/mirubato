@@ -19,7 +19,30 @@ import {
   type PlanOccurrence,
 } from './schemas'
 import { z } from 'zod'
+import { decideSync, type SyncRecordData } from '@mirubato/utils'
 import type { D1Database } from '@cloudflare/workers-types'
+
+const MAX_SAVE_ATTEMPTS = 5
+
+type SyncedEntityType =
+  | 'logbook_entry'
+  | 'repertoire_item'
+  | 'practice_plan'
+  | 'plan_occurrence'
+
+interface SaveResult {
+  /** `stale` and `deleted` mean that the change lost and was not saved. */
+  status: 'saved' | 'unchanged' | 'stale' | 'deleted'
+  /** The stored row's sequence number, if there is a row. */
+  seq: number | null
+  /** What is stored now. */
+  data: SyncRecordData
+}
+
+type RejectedSave = SaveResult & { status: 'stale' | 'deleted' }
+
+const isRejected = (result: SaveResult | null): result is RejectedSave =>
+  result?.status === 'stale' || result?.status === 'deleted'
 
 const BULK_SYNC_CHUNK_SIZE = 250
 
@@ -88,38 +111,121 @@ export class SyncCoordinator implements DurableObject {
     this.env = env
   }
 
-  private async getNextSequence(): Promise<number> {
+  /**
+   * Save one record, keeping the newer copy (see decideSync). With a
+   * `deletedAt` in the data, the record is deleted.
+   *
+   * The api writes to the same rows, so the write only succeeds if the row is
+   * still what the decision was based on. Otherwise it is read again.
+   */
+  private async saveRecord(
+    userId: string,
+    entityType: SyncedEntityType,
+    entityId: string,
+    data: SyncRecordData
+  ): Promise<SaveResult | null> {
     if (!this.env.DB) {
-      throw new Error('Database not configured for sequence generation')
+      console.warn('⚠️ Database not configured, skipping persistence')
+      return null
     }
 
-    const updated = (await this.env.DB.prepare(
+    for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt++) {
+      const row = await this.env.DB.prepare(
+        `
+        SELECT id, data, deleted_at, version, seq FROM sync_data
+        WHERE user_id = ? AND entity_type = ? AND entity_id = ?
       `
-      UPDATE sync_sequence
-      SET current_value = current_value + 1
-      WHERE id = 1
-      RETURNING current_value
-    `
-    ).first()) as { current_value: number } | null
+      )
+        .bind(userId, entityType, entityId)
+        .first<{
+          id: string
+          data: string
+          deleted_at: string | null
+          version: number | null
+          seq: number | null
+        }>()
+      const storedData: SyncRecordData = row ? this.parseStored(row.data) : {}
+      const decision = decideSync(
+        row && { data: storedData, deletedAt: row.deleted_at },
+        data
+      )
 
-    if (updated && typeof updated.current_value === 'number') {
-      return updated.current_value
+      if (decision.action !== 'write' && decision.action !== 'delete') {
+        return {
+          status: decision.action,
+          seq: row?.seq ?? null,
+          data: storedData,
+        }
+      }
+
+      const newData = decision.action === 'write' ? decision.data : storedData
+      const values = [
+        JSON.stringify(newData),
+        await this.calculateChecksum(newData),
+        typeof data.device_id === 'string' ? data.device_id : 'sync-worker',
+        decision.action === 'delete' ? String(data.deletedAt) : null,
+      ]
+
+      // One transaction: nobody sees the sequence number without the row
+      const [, written] = await this.env.DB.batch<{ seq: number }>([
+        this.env.DB.prepare(
+          `
+          INSERT INTO sync_sequence (id, current_value) VALUES (1, 1)
+          ON CONFLICT(id) DO UPDATE SET current_value = current_value + 1
+        `
+        ),
+        row
+          ? this.env.DB.prepare(
+              `
+              UPDATE sync_data
+              SET data = ?, checksum = ?, device_id = ?, deleted_at = ?,
+                  updated_at = CURRENT_TIMESTAMP,
+                  version = COALESCE(version, 0) + 1,
+                  seq = (SELECT current_value FROM sync_sequence WHERE id = 1)
+              WHERE id = ? AND version IS ? AND deleted_at IS ?
+              RETURNING seq
+            `
+            ).bind(...values, row.id, row.version, row.deleted_at)
+          : this.env.DB.prepare(
+              `
+              INSERT INTO sync_data (
+                data, checksum, device_id, deleted_at,
+                id, user_id, entity_type, entity_id, version, seq
+              )
+              VALUES (
+                ?, ?, ?, ?, ?, ?, ?, ?, 1,
+                (SELECT current_value FROM sync_sequence WHERE id = 1)
+              )
+              ON CONFLICT DO NOTHING
+              RETURNING seq
+            `
+            ).bind(
+              ...values,
+              `sync_${crypto.randomUUID()}`,
+              userId,
+              entityType,
+              entityId
+            ),
+      ])
+
+      const seq = written.results[0]?.seq
+      if (typeof seq === 'number') {
+        await this.updateSyncMetadata(userId, seq)
+        return { status: 'saved', seq, data: newData }
+      }
     }
 
-    const initialized = (await this.env.DB.prepare(
-      `
-      INSERT INTO sync_sequence (id, current_value)
-      VALUES (1, 1)
-      ON CONFLICT(id) DO UPDATE SET current_value = current_value + 1
-      RETURNING current_value
-    `
-    ).first()) as { current_value: number } | null
+    throw new Error(
+      `Could not save ${entityType} ${entityId}: it keeps changing`
+    )
+  }
 
-    if (!initialized || typeof initialized.current_value !== 'number') {
-      throw new Error('Failed to allocate sync sequence value')
+  private parseStored(json: string): SyncRecordData {
+    try {
+      return JSON.parse(json) as SyncRecordData
+    } catch {
+      return {}
     }
-
-    return initialized.current_value
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -379,7 +485,7 @@ export class SyncCoordinator implements DurableObject {
             userId: client.userId,
             entityType: 'repertoire_item',
             eventType: 'REPERTOIRE_BULK_SYNC',
-            lastSeq: Math.max(requestedLastSeq, entrySeq),
+            lastSeq: requestedLastSeq,
             fallbackSeconds: lastSyncTime / 1000,
             rowParser: row => {
               try {
@@ -613,14 +719,21 @@ export class SyncCoordinator implements DurableObject {
       `📤 Broadcasting ${event.type} from ${senderId} to ${this.clients.size - 1} other clients`
     )
 
-    let sequence: number | null = null
+    let result: SaveResult | null = null
     // Save to database for persistence and recovery
     try {
-      sequence = await this.saveEntryToDatabase(event, sender.userId)
+      result = await this.saveEntryToDatabase(event, sender.userId)
     } catch (error) {
       console.error(`❌ Failed to save entry to database:`, error)
       // Continue broadcasting even if database save fails
     }
+
+    if (isRejected(result)) {
+      // Other devices don't need this copy, but the sender lacks a change
+      this.sendStoredEntry(senderId, event, result)
+      return
+    }
+    const sequence = result?.seq
 
     // Normalize event timestamp to server time to avoid client clock skew issues
     try {
@@ -650,89 +763,40 @@ export class SyncCoordinator implements DurableObject {
   private async saveEntryToDatabase(
     event: SyncEvent,
     userId: string
-  ): Promise<number | null> {
-    if (!this.env.DB) {
-      console.warn('⚠️ Database not configured, skipping persistence')
-      return null
+  ): Promise<SaveResult | null> {
+    if (event.type === 'ENTRY_DELETED') {
+      if (!event.entryId) return null
+      return this.saveRecord(userId, 'logbook_entry', event.entryId, {
+        deletedAt: event.timestamp,
+      })
     }
 
-    try {
-      if (event.type === 'ENTRY_CREATED' || event.type === 'ENTRY_UPDATED') {
-        const entry = event.entry as any
-        if (!entry) return null
+    if (!event.entry) return null
+    event.entry.user_id = event.entry.user_id || userId
+    return this.saveRecord(userId, 'logbook_entry', event.entry.id, event.entry)
+  }
 
-        // Ensure user_id is set
-        if (!entry.user_id) {
-          entry.user_id = userId
-        }
-
-        const seq = await this.getNextSequence()
-        // Save to sync_data table
-        await this.env.DB.prepare(
-          `
-          INSERT INTO sync_data (
-            id, user_id, entity_type, entity_id, data,
-            checksum, device_id, version, updated_at, seq
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)
-          ON CONFLICT (user_id, entity_type, entity_id) 
-          DO UPDATE SET 
-            data = excluded.data,
-            checksum = excluded.checksum,
-            device_id = excluded.device_id,
-            updated_at = CURRENT_TIMESTAMP,
-            version = sync_data.version + 1,
-            seq = excluded.seq
-        `
-        )
-          .bind(
-            `sync_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`, // Generate ID
-            userId,
-            'logbook_entry',
-            entry.id,
-            JSON.stringify(entry),
-            await this.calculateChecksum(entry),
-            entry.device_id || 'sync-worker',
-            1,
-            seq
-          )
-          .run()
-
-        console.log(`✅ Saved entry ${entry.id} to database`)
-
-        // Update sync_metadata
-        await this.updateSyncMetadata(userId, seq)
-        return seq
-      } else if (event.type === 'ENTRY_DELETED') {
-        const entryId = event.entryId
-        if (!entryId) return null
-
-        const seq = await this.getNextSequence()
-
-        // Mark as deleted in sync_data
-        await this.env.DB.prepare(
-          `
-          UPDATE sync_data 
-          SET deleted_at = CURRENT_TIMESTAMP,
-              updated_at = CURRENT_TIMESTAMP,
-              seq = ?
-          WHERE user_id = ? AND entity_type = ? AND entity_id = ?
-        `
-        )
-          .bind(seq, userId, 'logbook_entry', entryId)
-          .run()
-
-        console.log(`✅ Marked entry ${entryId} as deleted in database`)
-
-        // Update sync_metadata
-        await this.updateSyncMetadata(userId, seq)
-        return seq
-      }
-    } catch (error) {
-      console.error('Database operation failed:', error)
-      throw error
+  private sendStoredEntry(
+    clientId: string,
+    event: SyncEvent,
+    stored: RejectedSave
+  ): void {
+    const reply = {
+      timestamp: new Date().toISOString(),
+      ...(stored.seq !== null && { seq: stored.seq }),
     }
-
-    return null
+    if (stored.status === 'deleted') {
+      this.sendToClient(clientId, {
+        ...reply,
+        type: 'ENTRY_DELETED',
+        entryId: event.entry?.id,
+      })
+      return
+    }
+    const entry = sanitizeEntry(stored.data)
+    if (entry) {
+      this.sendToClient(clientId, { ...reply, type: 'ENTRY_UPDATED', entry })
+    }
   }
 
   private async calculateChecksum(data: unknown): Promise<string> {
@@ -785,14 +849,17 @@ export class SyncCoordinator implements DurableObject {
       `🎵 Broadcasting ${event.type} from ${senderId} to ${this.clients.size - 1} other clients`
     )
 
-    let sequence: number | null = null
+    let result: SaveResult | null = null
     // Save repertoire changes to database for persistence
     try {
-      sequence = await this.saveRepertoireToDatabase(event, sender.userId)
+      result = await this.saveRepertoireToDatabase(event, sender.userId)
     } catch (error) {
       console.error(`❌ Failed to save repertoire change to database:`, error)
       // Continue broadcasting even if database save fails
     }
+
+    if (isRejected(result)) return
+    const sequence = result?.seq
 
     // Normalize event timestamp to server time to avoid client clock skew issues
     try {
@@ -884,6 +951,9 @@ export class SyncCoordinator implements DurableObject {
       } catch (error) {
         console.error('❌ Failed to persist planning event:', error)
       }
+      // The change lost to a newer one. Its event needs the plan or occurrence
+      // that it is about.
+      if (!event.plan && !event.occurrence) return
     } else if (typeof event.seq === 'number') {
       sequence = event.seq
     }
@@ -963,16 +1033,8 @@ export class SyncCoordinator implements DurableObject {
   private async saveRepertoireToDatabase(
     event: SyncEvent,
     userId: string
-  ): Promise<number | null> {
-    if (!this.env.DB) {
-      console.warn(
-        '⚠️ Database not configured, skipping repertoire persistence'
-      )
-      return null
-    }
-
+  ): Promise<SaveResult | null> {
     try {
-      const entityType = 'repertoire_item'
       let entityId: string | undefined
       let data: RepertoireItem | undefined
       let isDelete = false
@@ -1010,70 +1072,18 @@ export class SyncCoordinator implements DurableObject {
         return null
       }
 
-      if (isDelete) {
-        const seq = await this.getNextSequence()
-        // Mark as deleted in sync_data
-        await this.env.DB.prepare(
-          `
-          UPDATE sync_data 
-          SET deleted_at = CURRENT_TIMESTAMP,
-              updated_at = CURRENT_TIMESTAMP,
-              seq = ?
-          WHERE user_id = ? AND entity_type = ? AND entity_id = ?
-        `
-        )
-          .bind(seq, userId, entityType, entityId)
-          .run()
-
-        console.log(`✅ Marked repertoire item ${entityId} as deleted`)
-
-        await this.updateSyncMetadata(userId, seq)
-        return seq
-      } else {
-        const seq = await this.getNextSequence()
-        // Insert or update repertoire item
-        await this.env.DB.prepare(
-          `
-          INSERT INTO sync_data (
-            id, user_id, entity_type, entity_id, data, 
-            checksum, device_id, version, updated_at, seq
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)
-          ON CONFLICT (user_id, entity_type, entity_id) 
-          DO UPDATE SET 
-            data = excluded.data,
-            checksum = excluded.checksum,
-            device_id = excluded.device_id,
-            updated_at = CURRENT_TIMESTAMP,
-            version = sync_data.version + 1,
-            seq = excluded.seq
-        `
-        )
-          .bind(
-            `sync_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-            userId,
-            entityType,
-            entityId,
-            JSON.stringify(data),
-            await this.calculateChecksum(data),
-            (data as RepertoireItem & { device_id?: string }).device_id ||
-              'sync-worker',
-            1,
-            seq
-          )
-          .run()
-
-        console.log(`✅ Saved repertoire item ${entityId} to database`)
-
-        // Update sync_metadata
-        await this.updateSyncMetadata(userId, seq)
-        return seq
-      }
+      return await this.saveRecord(
+        userId,
+        'repertoire_item',
+        entityId,
+        isDelete
+          ? { deletedAt: event.timestamp }
+          : { ...data, updated_at: data?.updated_at ?? event.timestamp }
+      )
     } catch (error) {
       console.error('Repertoire database operation failed:', error)
       throw error
     }
-
-    return null
   }
 
   private async savePlanningToDatabase(
@@ -1087,116 +1097,42 @@ export class SyncCoordinator implements DurableObject {
 
     const sequences: number[] = []
 
-    const persistRecord = async (
+    // Returns whether other devices should get this change
+    const save = async (
       entityType: 'practice_plan' | 'plan_occurrence',
-      entityId: string | undefined,
-      data: any
-    ): Promise<number | null> => {
-      if (!entityId) {
-        console.error('❌ Missing entity ID for planning persistence')
-        return null
-      }
-
-      if (data?.deletedAt) {
-        const seq = await this.getNextSequence()
-        await this.env.DB.prepare(
-          `
-          UPDATE sync_data
-          SET deleted_at = ?,
-              updated_at = CURRENT_TIMESTAMP,
-              seq = ?
-          WHERE user_id = ? AND entity_type = ? AND entity_id = ?
-        `
-        )
-          .bind(data.deletedAt, seq, userId, entityType, entityId)
-          .run()
-
-        return seq
-      }
-
-      const seq = await this.getNextSequence()
-      await this.env.DB.prepare(
-        `
-        INSERT INTO sync_data (
-          id, user_id, entity_type, entity_id, data,
-          checksum, device_id, version, updated_at, seq
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)
-        ON CONFLICT (user_id, entity_type, entity_id)
-        DO UPDATE SET
-          data = excluded.data,
-          checksum = excluded.checksum,
-          device_id = excluded.device_id,
-          updated_at = CURRENT_TIMESTAMP,
-          version = sync_data.version + 1,
-          seq = excluded.seq
-      `
-      )
-        .bind(
-          `sync_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-          userId,
-          entityType,
-          entityId,
-          JSON.stringify(data),
-          await this.calculateChecksum(data),
-          data?.device_id || 'sync-worker',
-          1,
-          seq
-        )
-        .run()
-
-      return seq
+      data: PracticePlan | PlanOccurrence
+    ): Promise<boolean> => {
+      const result = await this.saveRecord(userId, entityType, data.id, data)
+      if (isRejected(result)) return false
+      if (typeof result?.seq === 'number') sequences.push(result.seq)
+      return true
     }
 
     try {
-      if (event.type === 'PLAN_CREATED' || event.type === 'PLAN_UPDATED') {
-        if (event.plan) {
-          const planSeq = await persistRecord(
-            'practice_plan',
-            event.plan.id,
-            event.plan
-          )
-          if (typeof planSeq === 'number') {
-            sequences.push(planSeq)
-          }
-        }
-
-        if (Array.isArray(event.occurrences)) {
-          for (const occurrence of event.occurrences) {
-            const occurrenceSeq = await persistRecord(
-              'plan_occurrence',
-              occurrence.id,
-              occurrence
-            )
-            if (typeof occurrenceSeq === 'number') {
-              sequences.push(occurrenceSeq)
-            }
-          }
-        }
-      } else if (
-        event.type === 'PLAN_OCCURRENCE_COMPLETED' &&
-        event.occurrence
+      if (event.plan && !(await save('practice_plan', event.plan))) {
+        delete event.plan
+      }
+      if (
+        event.occurrence &&
+        !(await save('plan_occurrence', event.occurrence))
       ) {
-        const occurrenceSeq = await persistRecord(
-          'plan_occurrence',
-          event.occurrence.id,
-          event.occurrence
-        )
-        if (typeof occurrenceSeq === 'number') {
-          sequences.push(occurrenceSeq)
+        delete event.occurrence
+      }
+      if (event.occurrences) {
+        const accepted: PlanOccurrence[] = []
+        for (const occurrence of event.occurrences) {
+          if (await save('plan_occurrence', occurrence)) {
+            accepted.push(occurrence)
+          }
         }
+        event.occurrences = accepted
       }
     } catch (error) {
       console.error('Planning database operation failed:', error)
       throw error
     }
 
-    if (sequences.length > 0) {
-      const highestSeq = Math.max(...sequences)
-      await this.updateSyncMetadata(userId, highestSeq)
-      return highestSeq
-    }
-
-    return null
+    return sequences.length > 0 ? Math.max(...sequences) : null
   }
 
   private async handleBroadcastRequest(request: Request): Promise<Response> {

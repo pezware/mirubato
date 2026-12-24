@@ -708,6 +708,9 @@ importers:
       vite:
         specifier: 7.3.8
         version: 7.3.8(@types/node@24.1.0)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3)
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@24.1.0)(@vitest/coverage-v8@4.1.12)(jsdom@23.2.0)(vite@7.3.8(@types/node@24.1.0)(jiti@2.4.2)(tsx@4.20.3)(yaml@2.8.3))
       wrangler:
         specifier: ^4.176.0
         version: 4.176.0(@types/node@24.1.0)(vitest@4.1.12)

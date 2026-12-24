@@ -22,3 +22,17 @@ export {
 } from './scoreIdNormalizer'
 
 export type { DuplicateMatch } from './scoreIdNormalizer'
+
+// Rules for choosing between copies of a synced record
+export {
+  decideSync,
+  getEditTime,
+  nextEditTime,
+  parseSyncTime,
+} from './syncRules'
+
+export type {
+  StoredSyncRecord,
+  SyncDecision,
+  SyncRecordData,
+} from './syncRules'

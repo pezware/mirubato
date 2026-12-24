@@ -12,6 +12,8 @@ import {
   normalizeExistingScoreId,
   isCanonicalScoreId,
 } from '../../utils/scoreIdNormalizer'
+import { saveSyncRecords } from '../../utils/syncStore'
+import { nextEditTime } from '@mirubato/utils'
 
 // Status changes live in the logbook as history, not practice. Older ones were
 // saved with a nominal 1 minute duration, so stats must exclude them by type.
@@ -410,9 +412,10 @@ repertoireHandler.delete('/:scoreId/dissociate', async c => {
       .bind(userId, ...candidates)
       .all()
 
-    const logSql = `SELECT id, data FROM sync_data 
+    const logSql = `SELECT entity_id, data FROM sync_data 
          WHERE user_id = ? 
          AND entity_type = 'logbook_entry' 
+         AND deleted_at IS NULL
          AND json_extract(data, '$.scoreId') IN (${repPlaceholders})`
     const logs = await c.env.DB.prepare(logSql)
       .bind(userId, ...candidates)
@@ -422,7 +425,7 @@ repertoireHandler.delete('/:scoreId/dissociate', async c => {
       | Record<string, unknown>
       | undefined
     const logbookEntries = (logs.results || []) as Array<{
-      id: string
+      entity_id: string
       data: string
     }>
 
@@ -457,16 +460,8 @@ repertoireHandler.delete('/:scoreId/dissociate', async c => {
       }
     }
 
-    // Prepare batch operations to update logbook entries and remove repertoire item(s)
-    const updateOperations = []
-
-    // Remove any matching repertoire items (canonical or corrupted)
-    const delPlaceholders = candidates.map(() => '?').join(', ')
-    const delSql = `DELETE FROM user_repertoire WHERE user_id = ? AND score_id IN (${delPlaceholders})`
-    updateOperations.push(c.env.DB.prepare(delSql).bind(userId, ...candidates))
-
     // Update all logbook entries to remove scoreId and embed piece data
-    for (const entry of logbookEntries) {
+    const unlinkedEntries = logbookEntries.map(entry => {
       const entryData = JSON.parse(entry.data)
 
       // Remove scoreId and ensure piece data is embedded
@@ -486,31 +481,27 @@ repertoireHandler.delete('/:scoreId/dissociate', async c => {
         // Update existing piece data
         entryData.pieces = entryData.pieces.map(
           (piece: Record<string, unknown>) => ({
+            ...piece,
             title: piece.title || pieceTitle,
             composer: piece.composer || pieceComposer,
           })
         )
       }
 
-      updateOperations.push(
-        c.env.DB.prepare(
-          `
-          WITH next_seq AS (
-            UPDATE sync_sequence
-            SET current_value = current_value + 1
-            WHERE id = 1
-            RETURNING current_value
-          )
-          UPDATE sync_data
-          SET data = ?, updated_at = CURRENT_TIMESTAMP, seq = (SELECT current_value FROM next_seq)
-          WHERE id = ?
-        `
-        ).bind(JSON.stringify(entryData), entry.id)
-      )
-    }
+      return {
+        entityType: 'logbook_entry',
+        entityId: entry.entity_id,
+        data: { ...entryData, updatedAt: nextEditTime(entryData) },
+      }
+    })
+    await saveSyncRecords(c.env.DB, userId, unlinkedEntries)
 
-    // Execute all operations in a batch
-    await c.env.DB.batch(updateOperations)
+    // Remove any matching repertoire items (canonical or corrupted)
+    const delPlaceholders = candidates.map(() => '?').join(', ')
+    const delSql = `DELETE FROM user_repertoire WHERE user_id = ? AND score_id IN (${delPlaceholders})`
+    await c.env.DB.prepare(delSql)
+      .bind(userId, ...candidates)
+      .run()
 
     return c.json({
       message: 'Piece dissociated from repertoire',
