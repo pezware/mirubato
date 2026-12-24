@@ -18,10 +18,11 @@ import {
   isSameScore,
   normalizeExistingScoreId,
 } from '../utils/scoreIdNormalizer'
-import { nextEditTime } from '@mirubato/utils'
+import { DELETION_TOLERANCE, nextEditTime } from '@mirubato/utils'
 import type { EntryDeletion, SyncData, SyncResult } from '../api/sync'
 import { usePlanningStore } from './planningStore'
 import {
+  claim,
   readDeletions,
   readSynced,
   readUserId,
@@ -161,6 +162,13 @@ const ENTRIES_KEY = 'mirubato:logbook:entries'
 const GOALS_KEY = 'mirubato:logbook:goals'
 const SCORE_METADATA_KEY = 'mirubato:logbook:scoreMetadata'
 const LAST_SEQ_KEY = 'mirubato:lastSeq'
+const DAMAGED_KEY = 'mirubato:logbook:damaged'
+
+/**
+ * Stands in for the confirmed `updatedAt` of an entry that another device
+ * deleted while there was an unsent edit here. The server has to be asked.
+ */
+const DELETED_ELSEWHERE = 'deleted elsewhere'
 
 const immediateLocalStorageWrite = (key: string, value: string) => {
   localStorage.setItem(key, value)
@@ -328,17 +336,34 @@ const mapToSortedArray = <T extends { createdAt: string }>(
   )
 }
 
+/** One entry that cannot be cleaned must not cost the others. */
+const clean = (entry: LogbookEntry): LogbookEntry => {
+  try {
+    return sanitizeEntryForSync(entry)
+  } catch (error) {
+    console.error(`Could not clean entry ${entry.id}:`, error)
+    return entry
+  }
+}
+
 // Safe localStorage helpers for sync operations
 const readEntriesFromDisk = (): Map<string, LogbookEntry> => {
+  const raw = localStorage.getItem(ENTRIES_KEY)
+  if (!raw) return new Map()
   try {
-    const raw = localStorage.getItem(ENTRIES_KEY)
-    if (!raw) return new Map()
     const entries: LogbookEntry[] = JSON.parse(raw)
-    const sanitizedEntries = entries.map(entry => sanitizeEntryForSync(entry))
-    return new Map(sanitizedEntries.map(entry => [entry.id, entry]))
+    return new Map(
+      entries.filter(entry => entry?.id).map(entry => [entry.id, clean(entry)])
+    )
   } catch (error) {
+    // The next change writes over it, so keep it for a repair
     console.error('Failed to read entries from disk:', error)
-    return new Map()
+    try {
+      localStorage.setItem(DAMAGED_KEY, raw)
+    } catch {
+      // No room for it
+    }
+    return new Map(useLogbookStore.getState().entriesMap)
   }
 }
 
@@ -477,10 +502,15 @@ const pushInBackground = (): void => {
     })
 }
 
+// Whose events the live connection carries. It can outlive a sign-in.
+let connectedAs: string | null = null
+const isConnectionCurrent = (): boolean =>
+  connectedAs === null || connectedAs === readUserId()
+
 const sendEvent = (
   event: Omit<SyncEvent, 'timestamp'> & { timestamp?: string }
 ): void => {
-  if (!get().isRealtimeSyncEnabled) return
+  if (!get().isRealtimeSyncEnabled || !isConnectionCurrent()) return
   getWebSocketSync().send({ timestamp: new Date().toISOString(), ...event })
 }
 
@@ -493,9 +523,11 @@ const takeOver = (
   const deletions = readDeletions()
   const time = (entry: LogbookEntry) => new Date(entry.updatedAt).getTime()
 
-  const taken = incoming.map(sanitizeEntryForSync).filter(entry => {
-    const deletedAt = deletions[entry.id]
-    if (!evenIfOlder && deletedAt && time(entry) <= Date.parse(deletedAt)) {
+  const taken = incoming.map(clean).filter(entry => {
+    // The server decides about a deletion that it doesn't know yet, unless
+    // the edit is so much newer that it stays in any case
+    const deletedAt = Date.parse(deletions[entry.id])
+    if (!evenIfOlder && time(entry) <= deletedAt + DELETION_TOLERANCE) {
       return false
     }
     const existing = entriesMap.get(entry.id)
@@ -515,11 +547,15 @@ const takeOver = (
 const pullAndPush = async (): Promise<SyncCounts> => {
   const { syncApi } = await import('../api/sync')
   const userId = readUserId()
+  const before = currentEntries()
   const pulled: SyncData = await syncApi.pull()
   checkAccount(userId)
   const copies = new Map(
-    (pulled.entries ?? []).map(entry => [entry.id, sanitizeEntryForSync(entry)])
+    (pulled.entries ?? []).map(entry => [entry.id, clean(entry)])
   )
+  // Deleted during the fetch, so this copy may be out of date
+  const now = currentEntries()
+  for (const id of before.keys()) if (!now.has(id)) copies.delete(id)
   try {
     takeOver([...copies.values()])
   } catch (error) {
@@ -534,7 +570,11 @@ const pullAndPush = async (): Promise<SyncCounts> => {
   })
   if (typeof pulled.lastSeq === 'number') {
     // The live connection continues from here
-    localStorage.setItem(LAST_SEQ_KEY, String(pulled.lastSeq))
+    try {
+      localStorage.setItem(LAST_SEQ_KEY, String(pulled.lastSeq))
+    } catch {
+      // It then starts from where it was before
+    }
   }
   set({ lastSyncTime: new Date() })
   return pushChanges(copies)
@@ -562,10 +602,6 @@ const pushChanges = async (
   const goalsMap = new Map(
     [...currentGoals()].filter(([id]) => get().goalsMap.has(id))
   )
-  updateSynced(synced => {
-    for (const id of entriesMap.keys()) synced.entries[id] ??= ''
-    for (const id of goalsMap.keys()) synced.goals[id] ??= ''
-  })
   const synced = readSynced()
 
   const entries = [...entriesMap.values()].filter(
@@ -580,6 +616,11 @@ const pushChanges = async (
   }))
   const count = entries.length + deleted.length + goals.length
   if (count === 0) return { pushed: 0, failed: 0 }
+  updateSynced(synced => {
+    for (const { id } of entries) {
+      if (synced.entries[id] === DELETED_ELSEWHERE) synced.entries[id] = ''
+    }
+  })
 
   try {
     // In the form in which they are sent
@@ -612,7 +653,10 @@ const pushChanges = async (
     for (const entry of entries) {
       if (failed.has(entry.id)) continue
       if (refused.get(entry.id) === 'deleted') delete synced.entries[entry.id]
-      else if (!refused.has(entry.id)) {
+      else if (
+        !refused.has(entry.id) &&
+        synced.entries[entry.id] !== DELETED_ELSEWHERE
+      ) {
         synced.entries[entry.id] = entry.updatedAt
       }
     }
@@ -664,16 +708,27 @@ const pushChanges = async (
 const syncAccount = (sync: () => Promise<SyncCounts>): Promise<SyncCounts> =>
   afterLastSync(async () => {
     if (!isOnline(get())) return { pushed: 0, failed: 0 }
-    const switched = switchAccount(currentEntries(), currentGoals())
-    if (!switched) return sync()
-
-    saveEntries(switched.entries)
-    immediateLocalStorageWrite(
-      GOALS_KEY,
-      JSON.stringify(Array.from(switched.goals.values()))
+    const switched = switchAccount(
+      currentEntries(),
+      currentGoals(),
+      (entries, goals) => {
+        saveEntries(entries)
+        immediateLocalStorageWrite(
+          GOALS_KEY,
+          JSON.stringify(Array.from(goals.values()))
+        )
+        showGoals(goals)
+      }
     )
-    showGoals(switched.goals)
-    return pullAndPush()
+    if (get().isRealtimeSyncEnabled && !isConnectionCurrent()) {
+      // What waits there belongs to the account before
+      getWebSocketSync().resetOfflineQueue()
+      get().disableRealtimeSync()
+    }
+    // Before anything can fail, so that they never go to the next account
+    claim('entries', currentEntries().keys())
+    claim('goals', currentGoals().keys())
+    return switched ? pullAndPush() : sync()
   })
 
 export const useLogbookStore = create<LogbookState>((set, get) => ({
@@ -761,6 +816,7 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
       }
 
       saveEntries(currentEntries().set(entry.id, entry))
+      claim('entries', [entry.id])
       set({ scoreMetadata: updatedScoreMetadata })
 
       // Emit event for repertoire to handle goal linking
@@ -850,7 +906,7 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
     const entriesMap = currentEntries()
     const deletions = readDeletions()
     for (const entry of imported) {
-      if (entriesMap.has(entry.id)) continue
+      if (!entry?.id || entriesMap.has(entry.id)) continue
       const updatedAt =
         isInSync || deletions[entry.id]
           ? nextEditTime({ updatedAt: deletions[entry.id] ?? entry.updatedAt })
@@ -858,6 +914,7 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
       entriesMap.set(entry.id, { ...entry, updatedAt })
     }
     saveEntries(entriesMap)
+    claim('entries', entriesMap.keys())
   },
 
   loadGoals: async () => {
@@ -883,6 +940,7 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
         })
 
         immediateLocalStorageWrite(GOALS_KEY, JSON.stringify(goals))
+        claim('goals', goalsMap.keys())
       }
     } catch (error: unknown) {
       const err = error as Error & {
@@ -921,6 +979,7 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
       } else {
         // Create via API
         const goal = await logbookApi.createGoal(goalData)
+        claim('goals', [goal.id])
 
         const newGoalsMap = new Map(get().goalsMap)
         newGoalsMap.set(goal.id, goal)
@@ -1054,22 +1113,22 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
       if (!state._wsHandlers) {
         const handlers = {
           entryCreated: (event: SyncEvent) => {
-            if (event.entry) {
+            if (event.entry && isConnectionCurrent()) {
               get().addEntryFromSync(event.entry)
             }
           },
           entryUpdated: (event: SyncEvent) => {
-            if (event.entry) {
+            if (event.entry && isConnectionCurrent()) {
               get().updateEntryFromSync(event.entry)
             }
           },
           entryDeleted: (event: SyncEvent) => {
-            if (event.entryId) {
+            if (event.entryId && isConnectionCurrent()) {
               get().removeEntryFromSync(event.entryId)
             }
           },
           bulkSync: (event: SyncEvent) => {
-            if (event.entries) {
+            if (event.entries && isConnectionCurrent()) {
               get().mergeEntriesFromSync(event.entries)
               // Update last sync time after successful bulk sync
               set({ lastSyncTime: new Date() })
@@ -1098,6 +1157,7 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
       }
 
       const user = JSON.parse(userStr)
+      connectedAs = user.id
       const success = await webSocketSync.connect(user.id, authToken)
 
       if (success) {
@@ -1139,6 +1199,7 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
     usePlanningStore.getState().detachRealtimeHandlers(webSocketSync)
 
     webSocketSync.disconnect()
+    connectedAs = null
     set({
       isRealtimeSyncEnabled: false,
       realtimeSyncStatus: 'disconnected',
@@ -1160,7 +1221,7 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
     const entry = entriesMap.get(entryId)
     if (entry && entry.updatedAt !== readSynced().entries[entryId]) {
       // Edited here since. The server decides which of the two was later.
-      updateSynced(synced => (synced.entries[entryId] = ''))
+      updateSynced(synced => (synced.entries[entryId] = DELETED_ELSEWHERE))
       pushInBackground()
       return
     }

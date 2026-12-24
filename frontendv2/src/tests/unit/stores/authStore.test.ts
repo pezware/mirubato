@@ -443,6 +443,32 @@ describe('authStore', () => {
   })
 
   describe('refreshAuth', () => {
+    it.each(['answers', 'fails'])(
+      'starts again when another account signed in before the server %s',
+      async outcome => {
+        const disk: Record<string, string> = { 'auth-token': 'of-anna' }
+        vi.mocked(localStorage.getItem).mockImplementation(
+          key => disk[key] ?? null
+        )
+        vi.mocked(localStorage.setItem).mockImplementation((key, value) => {
+          disk[key] = value
+        })
+        const user = (id: string) => ({ id, email: `${id}@example.com` })
+        mockAuthApi.getCurrentUser
+          .mockImplementationOnce(async () => {
+            disk['auth-token'] = 'of-ben'
+            if (outcome === 'fails') throw new Error('Unauthorized')
+            return user('anna')
+          })
+          .mockResolvedValue(user('ben'))
+        await useAuthStore.getState().refreshAuth()
+
+        expect(useAuthStore.getState().user?.id).toBe('ben')
+        expect(JSON.parse(disk['mirubato:user']).id).toBe('ben')
+        expect(localStorage.removeItem).not.toHaveBeenCalledWith('auth-token')
+      }
+    )
+
     it('should refresh auth when token exists', async () => {
       const mockUser = {
         id: '1',

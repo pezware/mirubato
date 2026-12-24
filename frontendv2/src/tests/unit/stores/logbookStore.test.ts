@@ -669,6 +669,8 @@ describe('logbookStore', () => {
 
     describe('Real-time sync events', () => {
       beforeEach(() => {
+        // A connection that an earlier test opened belongs to its account
+        useLogbookStore.getState().disableRealtimeSync()
         act(() => {
           useLogbookStore.setState({
             isRealtimeSyncEnabled: true,

@@ -35,7 +35,7 @@ const MAX_CLOCK_LEAD = 60_000
 
 // How much newer than a deletion an edit has to be to survive it. Below that,
 // the clock of the deleting device was probably just a little behind.
-const DELETION_TOLERANCE = 5 * 60_000
+export const DELETION_TOLERANCE = 5 * 60_000
 
 // Kept in the stored data after a correction: the times that devices sent and
 // the times that were used instead. The devices keep sending the first ones.

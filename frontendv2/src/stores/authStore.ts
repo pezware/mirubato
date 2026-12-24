@@ -696,9 +696,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     // Create a new refresh promise
     const refreshPromise = (async () => {
+      // Another account can sign in before the answer arrives
+      const isOutdated = () => localStorage.getItem('auth-token') !== token
+      const startAgain = () => {
+        set({ refreshPromise: null, isLoading: false })
+        return get().refreshAuth()
+      }
+
       set({ isLoading: true })
       try {
         const user = await authApi.getCurrentUser()
+        if (isOutdated()) return startAgain()
 
         // Store user info in localStorage for WebSocket sync
         localStorage.setItem('mirubato:user', JSON.stringify(user))
@@ -790,6 +798,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           // Continue - auth refresh was successful even if sync failed
         }
       } catch {
+        if (localStorage.getItem('auth-token') && isOutdated()) {
+          return startAgain()
+        }
         // Token is invalid, clear auth state
         localStorage.removeItem('auth-token')
         localStorage.removeItem('refresh-token')

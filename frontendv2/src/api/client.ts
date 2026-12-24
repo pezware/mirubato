@@ -74,7 +74,11 @@ function isIdempotentOperation(url: string): boolean {
 apiClient.interceptors.response.use(
   response => response,
   async (error: AxiosError) => {
-    if (error.response?.status === 401) {
+    const token = localStorage.getItem('auth-token')
+    const sent = error.config?.headers?.Authorization
+    // Another account may have signed in since; its token is still good
+    const isCurrent = !sent || !token || sent === `Bearer ${token}`
+    if (error.response?.status === 401 && isCurrent) {
       // Token expired or invalid
       localStorage.removeItem('auth-token')
       localStorage.removeItem('refresh-token')

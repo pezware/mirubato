@@ -90,8 +90,30 @@ export function removeDeletions(ids: Iterable<string>): void {
   writeDeletions(deletions)
 }
 
-export const readUserId = (): string | null =>
-  (readJson(USER_KEY) as { id?: string } | null)?.id ?? null
+/**
+ * Whose data the server returns and stores. The token decides that, and it can
+ * change shortly before the stored user does.
+ */
+export function readUserId(): string | null {
+  const [, payload] = localStorage.getItem('auth-token')?.split('.') ?? []
+  try {
+    const json = atob(payload.replace(/-/g, '+').replace(/_/g, '/'))
+    const { sub } = JSON.parse(json) as { sub?: string }
+    if (sub) return sub
+  } catch {
+    // Not a readable token
+  }
+  return (readJson(USER_KEY) as { id?: string } | null)?.id ?? null
+}
+
+/** Marks records as belonging to the signed-in account. */
+export function claim(kind: 'entries' | 'goals', ids: Iterable<string>): void {
+  const userId = readUserId()
+  if (!userId || readSynced().userId !== userId) return
+  updateSynced(synced => {
+    for (const id of ids) synced[kind][id] ??= ''
+  })
+}
 
 /**
  * Keeps two accounts on one device apart. If another account was synced here
@@ -99,22 +121,27 @@ export const readUserId = (): string | null =>
  * are safe there, and the others are set aside until it signs in again.
  * Records made while signed out belong to nobody yet, so they stay.
  *
- * Returns the logbook of the current account, or null if nothing changed.
+ * Saves the logbook of the current account and returns true, or returns false
+ * if it is the same account. The note about whose logbook this is comes last,
+ * so that an interrupted switch starts again.
  */
 export function switchAccount(
   entries: Map<string, LogbookEntry>,
-  goals: Map<string, Goal>
-): { entries: Map<string, LogbookEntry>; goals: Map<string, Goal> } | null {
+  goals: Map<string, Goal>,
+  save: (entries: Map<string, LogbookEntry>, goals: Map<string, Goal>) => void
+): boolean {
   const userId = readUserId()
   const synced = readSynced()
-  if (!userId || synced.userId === userId) return null
+  if (!userId || synced.userId === userId) return false
   if (!synced.userId) {
     updateSynced(state => (state.userId = userId))
-    return null
+    return false
   }
 
   const deletions = readDeletions()
   const leaving: SetAside = { entries: [], goals: [], deletions: {} }
+  // Only there if an earlier switch was interrupted
+  const interrupted = readJson(SET_ASIDE_KEY + synced.userId) as SetAside | null
   const ownEntries = new Map(entries)
   const ownGoals = new Map(goals)
   for (const [id, updatedAt] of Object.entries(synced.entries)) {
@@ -136,9 +163,14 @@ export function switchAccount(
   for (const entry of returning?.entries ?? []) ownEntries.set(entry.id, entry)
   for (const goal of returning?.goals ?? []) ownGoals.set(goal.id, goal)
 
-  writeJson(SET_ASIDE_KEY + synced.userId, leaving)
+  writeJson(SET_ASIDE_KEY + synced.userId, {
+    entries: [...(interrupted?.entries ?? []), ...leaving.entries],
+    goals: [...(interrupted?.goals ?? []), ...leaving.goals],
+    deletions: { ...interrupted?.deletions, ...leaving.deletions },
+  } satisfies SetAside)
+  save(ownEntries, ownGoals)
   writeDeletions({ ...deletions, ...returning?.deletions })
   writeJson(SYNCED_KEY, { userId, entries: {}, goals: {} })
   localStorage.removeItem(SET_ASIDE_KEY + userId)
-  return { entries: ownEntries, goals: ownGoals }
+  return true
 }

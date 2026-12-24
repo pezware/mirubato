@@ -25,6 +25,7 @@ export type { DuplicateMatch } from './scoreIdNormalizer'
 
 // Rules for choosing between copies of a synced record
 export {
+  DELETION_TOLERANCE,
   decideSync,
   getEditTime,
   editTimeAfter,
