@@ -119,6 +119,7 @@
     "voice": "Stimme"
   },
   "language": "Sprache",
+  "languageLoadError": "Diese Sprache konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.",
   "less": "Weniger",
   "light": "Hell",
   "loading": "Lade...",

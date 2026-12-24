@@ -119,6 +119,7 @@
     "voice": "声乐"
   },
   "language": "语言",
+  "languageLoadError": "无法加载该语言。请检查网络连接后重试。",
   "less": "更少",
   "light": "浅色",
   "loading": "加载中...",

@@ -118,6 +118,7 @@
     "noInstrument": "No instrument"
   },
   "language": "Language",
+  "languageLoadError": "Couldn't load that language. Check your connection and try again.",
   "less": "Less",
   "light": "Light",
   "loading": "Loading...",
