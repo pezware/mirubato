@@ -24,6 +24,7 @@ import { usePlanningStore } from './planningStore'
 import {
   readDeletions,
   readSynced,
+  readUserId,
   removeDeletions,
   switchAccount,
   updateSynced,
@@ -89,6 +90,8 @@ interface LogbookState {
   ) => Promise<LogbookEntry>
   updateEntry: (id: string, updates: Partial<LogbookEntry>) => Promise<void>
   deleteEntry: (id: string) => Promise<void>
+  /** Adds entries of an export file that this logbook does not have. */
+  importEntries: (entries: LogbookEntry[]) => Promise<void>
 
   // Actions - Goals
   loadGoals: () => Promise<void>
@@ -364,15 +367,24 @@ function afterLastSync<T>(sync: () => Promise<T>): Promise<T> {
   return result
 }
 
+/** Requests use the token of whoever is signed in when they start. */
+const checkAccount = (userId: string | null): void => {
+  if (readUserId() !== userId) {
+    throw new Error('Another account signed in during the sync')
+  }
+}
+
 /**
  * Sends records. If the server refuses them as invalid, it refused all of them
  * for one, so the halves are sent separately to let the others through.
  */
 async function sendRecords(
+  userId: string | null,
   entries: Array<LogbookEntry | EntryDeletion>,
   goals: Goal[]
 ): Promise<{ rejected: SyncResult['rejected']; failed: Set<string> }> {
   const { syncApi } = await import('../api/sync')
+  checkAccount(userId)
   try {
     const result = await syncApi.push({ changes: { entries, goals } })
     if (!result.success) throw new Error('The server did not save the changes')
@@ -389,14 +401,17 @@ async function sendRecords(
     const parts =
       entries.length > 1
         ? [
-            await sendRecords(entries.slice(0, middle), []),
-            await sendRecords(entries.slice(middle), goals),
+            await sendRecords(userId, entries.slice(0, middle), []),
+            await sendRecords(userId, entries.slice(middle), goals),
           ]
         : entries.length === 1
-          ? [await sendRecords(entries, []), await sendRecords([], goals)]
+          ? [
+              await sendRecords(userId, entries, []),
+              await sendRecords(userId, [], goals),
+            ]
           : [
-              await sendRecords([], goals.slice(0, 1)),
-              await sendRecords([], goals.slice(1)),
+              await sendRecords(userId, [], goals.slice(0, 1)),
+              await sendRecords(userId, [], goals.slice(1)),
             ]
     return {
       rejected: parts.flatMap(part => part.rejected ?? []),
@@ -408,26 +423,48 @@ async function sendRecords(
 const get = () => useLogbookStore.getState()
 const set = (state: Partial<LogbookState>) => useLogbookStore.setState(state)
 
-/** The logbook, also when this page has not loaded it into memory yet. */
-const currentEntries = (): Map<string, LogbookEntry> => {
-  const { entriesMap } = get()
-  return entriesMap.size > 0 ? new Map(entriesMap) : readEntriesFromDisk()
-}
+/**
+ * The stored logbook. What this page has in memory can be older, because
+ * other tabs write to the same storage.
+ */
+const currentEntries = (): Map<string, LogbookEntry> =>
+  localStorage.getItem(ENTRIES_KEY) === null
+    ? new Map(get().entriesMap)
+    : readEntriesFromDisk()
 
 const currentGoals = (): Map<string, Goal> => {
-  const { goalsMap } = get()
-  if (goalsMap.size > 0) return goalsMap
   const stored = localStorage.getItem(GOALS_KEY)
-  const goals: Goal[] = stored ? JSON.parse(stored) : []
-  return new Map(goals.map(goal => [goal.id, goal]))
+  if (stored === null) return new Map(get().goalsMap)
+  try {
+    const goals: Goal[] = JSON.parse(stored)
+    return new Map(goals.map(goal => [goal.id, goal]))
+  } catch (error) {
+    console.error('Failed to read goals from disk:', error)
+    return new Map()
+  }
 }
 
-const saveEntries = (entriesMap: Map<string, LogbookEntry>): void => {
+const showEntries = (entriesMap: Map<string, LogbookEntry>): void =>
   set({
     entriesMap,
     entries: sortEntriesByTimestamp(Array.from(entriesMap.values())),
   })
+
+const showGoals = (goalsMap: Map<string, Goal>): void =>
+  set({ goalsMap, goals: mapToSortedArray(goalsMap) })
+
+const saveEntries = (entriesMap: Map<string, LogbookEntry>): void => {
+  // First, because this fails when the storage is full
   writeEntriesMapToDisk(entriesMap)
+  showEntries(entriesMap)
+}
+
+/** Shows what another tab stored. */
+export const showChangesOfOtherTab = ({ key }: Pick<StorageEvent, 'key'>) => {
+  if (key === ENTRIES_KEY || key === null) showEntries(readEntriesFromDisk())
+  if (key === GOALS_KEY || key === null) {
+    showGoals(key === null ? new Map() : currentGoals())
+  }
 }
 
 const pushInBackground = (): void => {
@@ -453,11 +490,10 @@ const takeOver = (
   { evenIfOlder = false } = {}
 ): LogbookEntry[] => {
   const entriesMap = currentEntries()
-  const diskMap = readEntriesFromDisk()
   const deletions = readDeletions()
   const time = (entry: LogbookEntry) => new Date(entry.updatedAt).getTime()
 
-  const taken = incoming.filter(entry => {
+  const taken = incoming.map(sanitizeEntryForSync).filter(entry => {
     const deletedAt = deletions[entry.id]
     if (!evenIfOlder && deletedAt && time(entry) <= Date.parse(deletedAt)) {
       return false
@@ -467,15 +503,8 @@ const takeOver = (
   })
   if (taken.length === 0) return []
 
-  for (const entry of taken) {
-    entriesMap.set(entry.id, entry)
-    diskMap.set(entry.id, entry)
-  }
-  set({
-    entriesMap,
-    entries: sortEntriesByTimestamp(Array.from(entriesMap.values())),
-  })
-  writeEntriesMapToDisk(diskMap)
+  for (const entry of taken) entriesMap.set(entry.id, entry)
+  saveEntries(entriesMap)
   removeDeletions(taken.map(entry => entry.id))
   updateSynced(synced => {
     for (const entry of taken) synced.entries[entry.id] = entry.updatedAt
@@ -485,11 +514,18 @@ const takeOver = (
 
 const pullAndPush = async (): Promise<SyncCounts> => {
   const { syncApi } = await import('../api/sync')
+  const userId = readUserId()
   const pulled: SyncData = await syncApi.pull()
+  checkAccount(userId)
   const copies = new Map(
     (pulled.entries ?? []).map(entry => [entry.id, sanitizeEntryForSync(entry)])
   )
-  takeOver([...copies.values()])
+  try {
+    takeOver([...copies.values()])
+  } catch (error) {
+    // The storage is full, but what is here can still reach the server
+    console.error('Could not store the entries from the server:', error)
+  }
   updateSynced(synced => {
     // What the server no longer has is sent again. It was deleted elsewhere
     // if the server refuses it, and it was lost there if not.
@@ -507,16 +543,25 @@ const pullAndPush = async (): Promise<SyncCounts> => {
 const pushChanges = async (
   serverCopies?: Map<string, LogbookEntry>
 ): Promise<SyncCounts> => {
-  const entriesMap = new Map(
-    [...currentEntries()].map(([id, entry]) => [
-      id,
-      sanitizeEntryForSync(entry),
-    ])
-  )
-  // Imported again after its deletion
-  removeDeletions(entriesMap.keys())
+  const userId = readUserId()
+  const entriesMap = currentEntries()
   const deletions = readDeletions()
-  const { goalsMap } = get()
+  for (const [id, deletedAt] of Object.entries(deletions)) {
+    const entry = entriesMap.get(id)
+    if (!entry) continue
+    if (Date.parse(entry.updatedAt) > Date.parse(deletedAt)) {
+      // Imported again after its deletion
+      delete deletions[id]
+      removeDeletions([id])
+    } else {
+      entriesMap.delete(id)
+      saveEntries(entriesMap)
+    }
+  }
+  // Only goals that this page loaded; the stored ones may be out of date
+  const goalsMap = new Map(
+    [...currentGoals()].filter(([id]) => get().goalsMap.has(id))
+  )
   updateSynced(synced => {
     for (const id of entriesMap.keys()) synced.entries[id] ??= ''
     for (const id of goalsMap.keys()) synced.goals[id] ??= ''
@@ -536,11 +581,17 @@ const pushChanges = async (
   const count = entries.length + deleted.length + goals.length
   if (count === 0) return { pushed: 0, failed: 0 }
 
-  if (entries.length > 0) saveEntries(entriesMap)
+  try {
+    // In the form in which they are sent
+    if (entries.length > 0) saveEntries(entriesMap)
+  } catch (error) {
+    console.error('Could not store the entries before sending them:', error)
+  }
   console.log(
     `📤 Sending ${entries.length} entries, ${deleted.length} deletions, ${goals.length} goals`
   )
   const { rejected = [], failed } = await sendRecords(
+    userId,
     [...entries, ...deleted],
     goals
   )
@@ -549,8 +600,13 @@ const pushChanges = async (
       .filter(({ entityType }) => entityType === 'logbook_entry')
       .map(({ entityId, reason }) => [entityId, reason])
   )
+  // Another tab may have switched the stored logbook to another account
+  if ((readSynced().userId ?? userId) !== userId) {
+    return { pushed: count - failed.size, failed: failed.size }
+  }
+  const latest = currentEntries()
   const isUnchanged = (entry: LogbookEntry) =>
-    get().entriesMap.get(entry.id)?.updatedAt === entry.updatedAt
+    latest.get(entry.id)?.updatedAt === entry.updatedAt
 
   updateSynced(synced => {
     for (const entry of entries) {
@@ -581,15 +637,14 @@ const pushChanges = async (
     entry => refused.get(entry.id) === 'deleted' && isUnchanged(entry)
   )
   if (gone.length > 0) {
-    const remaining = currentEntries()
-    for (const { id } of gone) remaining.delete(id)
-    saveEntries(remaining)
+    for (const { id } of gone) latest.delete(id)
+    saveEntries(latest)
   }
 
   // The server has a newer edit, of an entry or of one deleted here
   const outdated = [
     ...entries.filter(entry => isUnchanged(entry)),
-    ...deleted.filter(({ id }) => !get().entriesMap.has(id)),
+    ...deleted.filter(({ id }) => !latest.has(id)),
   ].filter(({ id }) => refused.get(id) === 'stale')
   if (outdated.length > 0) {
     if (serverCopies) {
@@ -604,6 +659,22 @@ const pushChanges = async (
 
   return { pushed: count - failed.size, failed: failed.size }
 }
+
+/** Runs a sync for the signed-in account, on that account's records only. */
+const syncAccount = (sync: () => Promise<SyncCounts>): Promise<SyncCounts> =>
+  afterLastSync(async () => {
+    if (!isOnline(get())) return { pushed: 0, failed: 0 }
+    const switched = switchAccount(currentEntries(), currentGoals())
+    if (!switched) return sync()
+
+    saveEntries(switched.entries)
+    immediateLocalStorageWrite(
+      GOALS_KEY,
+      JSON.stringify(Array.from(switched.goals.values()))
+    )
+    showGoals(switched.goals)
+    return pullAndPush()
+  })
 
 export const useLogbookStore = create<LogbookState>((set, get) => ({
   entriesMap: new Map(),
@@ -744,8 +815,9 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
       const entriesMap = currentEntries()
       const deletedAt = nextEditTime({ ...entriesMap.get(id) })
       entriesMap.delete(id)
-      saveEntries(entriesMap)
+      // First, so that a deletion is never saved without the note to send it
       writeDeletions({ ...readDeletions(), [id]: deletedAt })
+      saveEntries(entriesMap)
 
       pushInBackground()
       sendEvent({
@@ -760,6 +832,32 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
       set({ error: err.response?.data?.error || 'Failed to delete entry' })
       throw error
     }
+  },
+
+  importEntries: async imported => {
+    // After a sync, an entry that is missing here was deleted and is wanted
+    // back, so it gets a new time. Without one, the server may have a newer
+    // copy or a deletion that this device does not know, so it keeps its own.
+    let isInSync = false
+    if (isOnline(get())) {
+      try {
+        await get().syncWithServer()
+        isInSync = true
+      } catch (error) {
+        console.warn('Could not sync before the import:', error)
+      }
+    }
+    const entriesMap = currentEntries()
+    const deletions = readDeletions()
+    for (const entry of imported) {
+      if (entriesMap.has(entry.id)) continue
+      const updatedAt =
+        isInSync || deletions[entry.id]
+          ? nextEditTime({ updatedAt: deletions[entry.id] ?? entry.updatedAt })
+          : entry.updatedAt
+      entriesMap.set(entry.id, { ...entry, updatedAt })
+    }
+    saveEntries(entriesMap)
   },
 
   loadGoals: async () => {
@@ -1045,6 +1143,7 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
       isRealtimeSyncEnabled: false,
       realtimeSyncStatus: 'disconnected',
       realtimeSyncError: null,
+      webSocketInitialized: false,
     })
   },
 
@@ -1058,15 +1157,14 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
 
   removeEntryFromSync: entryId => {
     const entriesMap = currentEntries()
-    if (entriesMap.delete(entryId)) {
-      set({
-        entriesMap,
-        entries: sortEntriesByTimestamp(Array.from(entriesMap.values())),
-      })
-      const diskMap = readEntriesFromDisk()
-      diskMap.delete(entryId)
-      writeEntriesMapToDisk(diskMap)
+    const entry = entriesMap.get(entryId)
+    if (entry && entry.updatedAt !== readSynced().entries[entryId]) {
+      // Edited here since. The server decides which of the two was later.
+      updateSynced(synced => (synced.entries[entryId] = ''))
+      pushInBackground()
+      return
     }
+    if (entriesMap.delete(entryId)) saveEntries(entriesMap)
     removeDeletions([entryId])
     updateSynced(synced => delete synced.entries[entryId])
   },
@@ -1239,28 +1337,9 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
     }
   },
 
-  syncWithServer: () =>
-    afterLastSync(async () => {
-      if (!isOnline(get())) return { pushed: 0, failed: 0 }
-      const switched = switchAccount(currentEntries(), currentGoals())
-      if (switched) {
-        saveEntries(switched.entries)
-        set({
-          goalsMap: switched.goals,
-          goals: mapToSortedArray(switched.goals),
-        })
-        immediateLocalStorageWrite(
-          GOALS_KEY,
-          JSON.stringify(Array.from(switched.goals.values()))
-        )
-      }
-      return pullAndPush()
-    }),
+  syncWithServer: () => syncAccount(pullAndPush),
 
-  pushLocalEntriesToServer: () =>
-    afterLastSync(async () =>
-      isOnline(get()) ? pushChanges() : { pushed: 0, failed: 0 }
-    ),
+  pushLocalEntriesToServer: () => syncAccount(() => pushChanges()),
 }))
 
 // Store references to handlers and timers for cleanup
@@ -1270,6 +1349,7 @@ let pieceDisassociatedHandler:
 let windowFocusHandler: (() => void) | null = null
 let windowBeforeUnloadHandler: (() => void) | null = null
 let windowOnlineHandler: (() => void) | null = null
+let windowStorageHandler: ((event: StorageEvent) => void) | null = null
 let initializationTimer: NodeJS.Timeout | null = null
 
 // Register event handler for piece dissociation from repertoire
@@ -1317,6 +1397,7 @@ if (!isTestEnvironment) {
   }
 
   windowOnlineHandler = pushInBackground
+  windowStorageHandler = showChangesOfOtherTab
 
   windowBeforeUnloadHandler = () => {
     const store = useLogbookStore.getState()
@@ -1332,6 +1413,7 @@ if (!isTestEnvironment) {
   window.addEventListener('focus', windowFocusHandler)
   window.addEventListener('beforeunload', windowBeforeUnloadHandler)
   window.addEventListener('online', windowOnlineHandler)
+  window.addEventListener('storage', windowStorageHandler)
 
   // Initialize WebSocket sync when the store is initialized and user is authenticated
   if (localStorage.getItem('auth-token')) {
@@ -1371,6 +1453,11 @@ export const cleanupLogbookStore = () => {
   if (windowOnlineHandler) {
     window.removeEventListener('online', windowOnlineHandler)
     windowOnlineHandler = null
+  }
+
+  if (windowStorageHandler) {
+    window.removeEventListener('storage', windowStorageHandler)
+    windowStorageHandler = null
   }
 
   // Disconnect WebSocket if connected

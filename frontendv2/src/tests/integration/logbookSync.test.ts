@@ -10,10 +10,15 @@ vi.mock('../../services/webSocketSync', () => ({
   getWebSocketSync: vi.fn(() => ({ send: vi.fn() })),
 }))
 
-import { useLogbookStore } from '../../stores/logbookStore'
+import {
+  showChangesOfOtherTab,
+  useLogbookStore,
+} from '../../stores/logbookStore'
 import { syncApi } from '../../api/sync'
 
 const ENTRIES_KEY = 'mirubato:logbook:entries'
+const GOALS_KEY = 'mirubato:logbook:goals'
+const DELETIONS_KEY = 'mirubato:logbook:deletions'
 const T0 = '2026-01-01T10:00:00.000Z'
 const T1 = '2026-01-01T11:00:00.000Z'
 const T2 = '2026-01-01T12:00:00.000Z'
@@ -224,7 +229,7 @@ describe('logbook sync', () => {
     await store().syncWithServer()
     expect(ids()).toEqual([])
     expect(server.entries()).toEqual([])
-    expect(disk['mirubato:logbook:deletedEntries']).toBeUndefined()
+    expect(disk[DELETIONS_KEY]).toBeUndefined()
   })
 
   it('sends a deletion once, with the time at which it happened', async () => {
@@ -244,12 +249,12 @@ describe('logbook sync', () => {
   })
 
   it('brings back an entry that was edited well after its deletion', async () => {
-    disk['mirubato:logbook:deletedEntries'] = JSON.stringify({ e1: T0 })
+    disk[DELETIONS_KEY] = JSON.stringify({ e1: T0 })
     server.save('e1', { ...entry('e1', T2, 'newer') })
     await signIn('anna')
 
     expect(store().entriesMap.get('e1')?.notes).toBe('newer')
-    expect(disk['mirubato:logbook:deletedEntries']).toBeUndefined()
+    expect(disk[DELETIONS_KEY]).toBeUndefined()
   })
 
   it('takes over the newer copy although this clock runs ahead', async () => {
@@ -293,6 +298,294 @@ describe('logbook sync', () => {
 
     expect(ids()).toEqual([])
     expect(server.entries()).toEqual([])
+    expect(disk['mirubato:logbook:deletedEntries']).toBeUndefined()
+  })
+
+  it('sends an edit and a deletion made while a sync was running', async () => {
+    disk[ENTRIES_KEY] = JSON.stringify(['e1', 'e2', 'e3'].map(id => entry(id)))
+    await signIn('anna')
+    let answer = () => {}
+    push.mockImplementationOnce(async changes => {
+      const result = server.push(structuredClone(changes))
+      await new Promise<void>(resolve => (answer = resolve))
+      return result
+    })
+    push.mockClear()
+    await store().updateEntry('e1', { notes: 'one' })
+    await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(1))
+    await store().updateEntry('e1', { notes: 'two' })
+    await store().deleteEntry('e2')
+    answer()
+    await store().pushLocalEntriesToServer()
+
+    expect(
+      server
+        .entries()
+        .map(({ id, notes }) => `${id} ${notes}`)
+        .sort()
+    ).toEqual(['e1 two', 'e3 first'])
+    expect(onDisk()).toEqual(['e1', 'e3'])
+  })
+
+  it('keeps an edit made while the server answers that the entry was deleted', async () => {
+    disk[ENTRIES_KEY] = JSON.stringify([entry('e1')])
+    await signIn('anna')
+    server.save('e1', { deletedAt: new Date(Date.now() + 500).toISOString() })
+    push.mockImplementationOnce(async changes => {
+      const result = server.push(structuredClone(changes))
+      server.records.clear() // so that the next edit is accepted
+      void store().updateEntry('e1', { notes: 'two' })
+      return result
+    })
+    await store().updateEntry('e1', { notes: 'one' })
+    await store().pushLocalEntriesToServer()
+    await store().pushLocalEntriesToServer()
+
+    expect(store().entriesMap.get('e1')?.notes).toBe('two')
+    expect(server.entries().map(({ notes }) => notes)).toEqual(['two'])
+  })
+
+  it('keeps an entry that the server refuses, and tries it again', async () => {
+    disk[ENTRIES_KEY] = JSON.stringify([entry('bad')])
+    disk[DELETIONS_KEY] = JSON.stringify({ gone: T1 })
+    server.save('gone', { ...entry('gone') })
+    server.refuses = new Set(['bad', 'gone'])
+    await signIn('anna')
+    server.refuses.clear()
+    await store().pushLocalEntriesToServer()
+
+    expect(server.entries().map(({ id }) => id)).toEqual(['bad'])
+  })
+
+  it('sends again what the server said it did not save', async () => {
+    disk[ENTRIES_KEY] = JSON.stringify([entry('e1')])
+    push.mockResolvedValueOnce({ success: false, syncToken: '', conflicts: [] })
+    await expect(signIn('anna')).rejects.toThrow()
+    await store().pushLocalEntriesToServer()
+
+    expect(server.entries()).toHaveLength(1)
+  })
+
+  it('sends goals once, also next to a refused entry', async () => {
+    const goal = { id: 'g1', title: 'Scales', createdAt: T0, updatedAt: T0 }
+    disk[GOALS_KEY] = JSON.stringify([goal])
+    disk[ENTRIES_KEY] = JSON.stringify([entry('e1'), entry('bad')])
+    await store().loadGoals()
+    server.refuses.add('bad')
+    await signIn('anna')
+    const goals = () =>
+      push.mock.calls.flatMap(([{ changes }], index) =>
+        push.mock.settledResults[index].type === 'fulfilled'
+          ? changes.goals
+          : []
+      )
+    expect(goals()).toEqual([goal])
+
+    await store().pushLocalEntriesToServer()
+    expect(goals()).toEqual([goal])
+  })
+
+  describe('when a deletion arrives over the live connection', () => {
+    it('removes the entry, also after opening the app again', async () => {
+      disk[ENTRIES_KEY] = JSON.stringify([entry('e1')])
+      await signIn('anna')
+      store().removeEntryFromSync('e1')
+
+      expect(ids()).toEqual([])
+      expect(onDisk()).toEqual([])
+    })
+
+    it('removes an entry that itself arrived that way', async () => {
+      await signIn('anna')
+      store().addEntryFromSync(entry('e1', '2026-01-01T10:00:00Z'))
+      store().removeEntryFromSync('e1')
+
+      expect(onDisk()).toEqual([])
+    })
+
+    it('keeps a later edit that was not sent yet', async () => {
+      disk[ENTRIES_KEY] = JSON.stringify([entry('e1')])
+      await signIn('anna')
+      push.mockRejectedValueOnce(new Error('Network Error'))
+      await store().updateEntry('e1', { notes: 'later' })
+      await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(2))
+      server.save('e1', { deletedAt: T1 })
+      store().removeEntryFromSync('e1')
+      await store().pushLocalEntriesToServer()
+
+      expect(server.entries().map(({ notes }) => notes)).toEqual(['later'])
+      expect(onDisk()).toEqual(['e1'])
+    })
+
+    it('gives up an earlier edit that was not sent yet', async () => {
+      disk[ENTRIES_KEY] = JSON.stringify([entry('e1')])
+      await signIn('anna')
+      push.mockRejectedValueOnce(new Error('Network Error'))
+      await store().updateEntry('e1', { notes: 'earlier' })
+      await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(2))
+      server.save('e1', {
+        deletedAt: new Date(Date.now() + 1000).toISOString(),
+      })
+      store().removeEntryFromSync('e1')
+      await store().pushLocalEntriesToServer()
+
+      expect(server.entries()).toEqual([])
+      expect(onDisk()).toEqual([])
+    })
+  })
+
+  describe('when the storage is full or damaged', () => {
+    it('still sends the entries', async () => {
+      disk[ENTRIES_KEY] = JSON.stringify([entry('mine')])
+      server.save('theirs', { ...entry('theirs') })
+      vi.mocked(localStorage.setItem).mockImplementation((key, value) => {
+        if (key.startsWith('mirubato:logbook')) throw new Error('Quota')
+        disk[key] = value
+      })
+      await signIn('anna')
+
+      expect(server.entries()).toHaveLength(2)
+      expect(onDisk()).toEqual(['mine'])
+    })
+
+    it('does not show an entry that could not be stored', async () => {
+      vi.mocked(localStorage.setItem).mockImplementation(() => {
+        throw new Error('Quota')
+      })
+      await expect(store().createEntry(entry('ignored'))).rejects.toThrow()
+      expect(ids()).toEqual([])
+    })
+
+    it('syncs the entries although the goals cannot be read', async () => {
+      disk[ENTRIES_KEY] = JSON.stringify([entry('e1')])
+      disk[GOALS_KEY] = '{damaged'
+      await signIn('anna')
+
+      expect(server.entries()).toHaveLength(1)
+    })
+  })
+
+  describe('importing an export file', () => {
+    it('does not undo what happened since, when signing in later', async () => {
+      server.save('e1', { ...entry('e1', T2, 'newer') })
+      server.save('e2', { ...entry('e2') })
+      server.save('e2', { deletedAt: T1 })
+      await store().importEntries([entry('e1'), entry('e2'), entry('e3')])
+      await signIn('anna')
+
+      expect(ids()).toEqual(['e1', 'e3'])
+      expect(store().entriesMap.get('e1')?.notes).toBe('newer')
+      expect(server.entries()).toHaveLength(2)
+    })
+
+    it('fetches first when signed in', async () => {
+      disk[ENTRIES_KEY] = '[]'
+      await signIn('anna')
+      server.save('e1', { ...entry('e1', T2, 'newer') })
+      await store().importEntries([entry('e1')])
+      await store().syncWithServer()
+
+      expect(server.entries()[0].notes).toBe('newer')
+      expect(store().entriesMap.get('e1')?.notes).toBe('newer')
+    })
+
+    it('does not undo a newer edit when it could not fetch first', async () => {
+      disk[ENTRIES_KEY] = '[]'
+      await signIn('anna')
+      server.save('e1', { ...entry('e1', T2, 'newer') })
+      pull.mockRejectedValueOnce(new Error('Network Error'))
+      await store().importEntries([entry('e1')])
+      await store().syncWithServer()
+
+      expect(server.entries()[0].notes).toBe('newer')
+    })
+
+    it.each(['signed in', 'signed out'])(
+      'brings back an entry that was deleted here, %s',
+      async state => {
+        disk[ENTRIES_KEY] = JSON.stringify([entry('e1')])
+        await signIn('anna')
+        if (state === 'signed out') signOut()
+        await store().deleteEntry('e1')
+        await new Promise(resolve => setTimeout(resolve, 5))
+        await store().importEntries([entry('e1')])
+        await signIn('anna')
+
+        expect(server.entries()).toHaveLength(1)
+        expect(onDisk()).toEqual(['e1'])
+        expect(disk[DELETIONS_KEY]).toBeUndefined()
+      }
+    )
+  })
+
+  describe('with two tabs', () => {
+    /** Does something as another tab, then returns to this one's memory. */
+    const inOtherTab = async (act: () => Promise<unknown>) => {
+      const { entriesMap, entries, goalsMap, goals } = store()
+      reopen()
+      await act()
+      await store()
+        .pushLocalEntriesToServer()
+        .catch(() => {})
+      useLogbookStore.setState({ entriesMap, entries, goalsMap, goals })
+    }
+
+    beforeEach(async () => {
+      disk[ENTRIES_KEY] = JSON.stringify([entry('e1'), entry('e2')])
+      await signIn('anna')
+      await store().loadEntries()
+    })
+
+    it('does not cancel a deletion that the other tab could not send', async () => {
+      push.mockRejectedValue(new Error('Network Error'))
+      await inOtherTab(() => store().deleteEntry('e1'))
+      push.mockImplementation(async changes => server.push(changes))
+      expect(ids()).toEqual(['e1', 'e2'])
+      await store().createEntry(entry('ignored'))
+      await store().syncWithServer()
+
+      expect(ids()).not.toContain('e1')
+      expect(server.entries().map(({ id }) => id)).not.toContain('e1')
+    })
+
+    it('does not overwrite an edit of the other tab', async () => {
+      push.mockRejectedValue(new Error('Network Error'))
+      await inOtherTab(() => store().updateEntry('e1', { notes: 'other tab' }))
+      push.mockImplementation(async changes => server.push(changes))
+      await store().updateEntry('e2', { notes: 'this tab' })
+      await store().pushLocalEntriesToServer()
+
+      expect(
+        server
+          .entries()
+          .map(({ notes }) => notes)
+          .sort()
+      ).toEqual(['other tab', 'this tab'])
+    })
+
+    it('shows what the other tab stored', async () => {
+      await inOtherTab(() => store().updateEntry('e1', { notes: 'other tab' }))
+      showChangesOfOtherTab({ key: ENTRIES_KEY })
+
+      expect(store().entriesMap.get('e1')?.notes).toBe('other tab')
+    })
+
+    it('does not send the account of before to the one that signed in there', async () => {
+      const goal = { id: 'g1', title: 'Scales', createdAt: T0, updatedAt: T0 }
+      disk[GOALS_KEY] = JSON.stringify([goal])
+      signOut()
+      await store().loadGoals()
+      await signIn('anna')
+      push.mockClear()
+      await inOtherTab(() => signIn('ben', new Server()))
+      await store().pushLocalEntriesToServer()
+      await store().syncWithServer()
+      showChangesOfOtherTab({ key: ENTRIES_KEY })
+
+      expect(server.records.size).toBe(0)
+      expect(push).not.toHaveBeenCalled()
+      expect(ids()).toEqual([])
+    })
   })
 
   describe('on this device', () => {
@@ -319,6 +612,10 @@ describe('logbook sync', () => {
   describe('with two accounts', () => {
     it("does not send one account's entries to the other", async () => {
       disk[ENTRIES_KEY] = JSON.stringify([entry('of-anna')])
+      disk[GOALS_KEY] = JSON.stringify([
+        { id: 'g1', title: 'Scales', createdAt: T0, updatedAt: T0 },
+      ])
+      await store().loadGoals()
       await signIn('anna')
       const annasServer = server
       signOut()
@@ -327,11 +624,53 @@ describe('logbook sync', () => {
       await signIn('ben', new Server())
 
       expect(ids()).toEqual([signedOut])
+      expect(store().goals).toEqual([])
+      expect(disk[GOALS_KEY]).toBe('[]')
       expect(server.entries().map(({ id }) => id)).toEqual([signedOut])
 
       signOut()
       await signIn('anna', annasServer)
       expect(ids()).toEqual(['of-anna'])
+    })
+
+    it('switches before the first change is sent, also without a full sync', async () => {
+      disk[ENTRIES_KEY] = JSON.stringify([entry('e1')])
+      await signIn('anna')
+      push.mockRejectedValueOnce(new Error('Network Error'))
+      await store().updateEntry('e1', { notes: 'of anna' })
+      await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(2))
+      signOut()
+
+      server = new Server()
+      disk['auth-token'] = 'token'
+      disk['mirubato:user'] = JSON.stringify({ id: 'ben' })
+      store().setLocalMode(false)
+      await store().pushLocalEntriesToServer()
+      expect(server.records.size).toBe(0)
+    })
+
+    it('stops a sync when another account signs in during it', async () => {
+      disk[ENTRIES_KEY] = JSON.stringify([entry('e1')])
+      await signIn('anna')
+      await store().updateEntry('e1', { notes: 'of anna' })
+      await store().pushLocalEntriesToServer()
+      push.mockClear()
+      delete disk['mirubato:lastSeq']
+      pull.mockImplementationOnce(async () => {
+        disk['mirubato:user'] = JSON.stringify({ id: 'ben' })
+        return {
+          entries: [],
+          goals: [],
+          syncToken: '',
+          timestamp: '',
+          lastSeq: 9,
+        }
+      })
+
+      await expect(store().syncWithServer()).rejects.toThrow()
+      expect(push).not.toHaveBeenCalled()
+      expect(disk['mirubato:lastSeq']).toBeUndefined()
+      expect(onDisk()).toEqual(['e1'])
     })
 
     it('sets aside what an account could not send, until it returns', async () => {

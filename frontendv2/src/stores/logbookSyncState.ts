@@ -6,7 +6,9 @@ import type { LogbookEntry, Goal } from '../api/logbook'
  */
 
 const SYNCED_KEY = 'mirubato:logbook:synced'
-const DELETED_ENTRIES_KEY = 'mirubato:logbook:deletedEntries'
+const DELETIONS_KEY = 'mirubato:logbook:deletions'
+/** Ids only, from earlier versions of the app. */
+const OLD_DELETIONS_KEY = 'mirubato:logbook:deletedEntries'
 const SET_ASIDE_KEY = 'mirubato:logbook:setAside:'
 const USER_KEY = 'mirubato:user'
 
@@ -54,24 +56,31 @@ export function readSynced(): SyncedState {
 export function updateSynced(change: (synced: SyncedState) => void): void {
   const synced = readSynced()
   change(synced)
-  writeJson(SYNCED_KEY, synced)
+  try {
+    writeJson(SYNCED_KEY, synced)
+  } catch (error) {
+    // Without this note, records are sent once more, which does no harm
+    console.warn('Could not store what the server has:', error)
+  }
 }
 
 export function readDeletions(): DeletionQueue {
-  const stored = readJson(DELETED_ENTRIES_KEY)
-  if (Array.isArray(stored)) {
-    // Earlier versions kept only the ids
-    const now = new Date().toISOString()
-    return Object.fromEntries(stored.map(id => [String(id), now]))
-  }
-  return (stored as DeletionQueue | null) ?? {}
+  const deletions = (readJson(DELETIONS_KEY) as DeletionQueue | null) ?? {}
+  const old = readJson(OLD_DELETIONS_KEY)
+  if (!Array.isArray(old)) return deletions
+
+  const now = new Date().toISOString()
+  for (const id of old) deletions[String(id)] ??= now
+  writeDeletions(deletions)
+  localStorage.removeItem(OLD_DELETIONS_KEY)
+  return deletions
 }
 
 export function writeDeletions(deletions: DeletionQueue): void {
   if (Object.keys(deletions).length === 0) {
-    localStorage.removeItem(DELETED_ENTRIES_KEY)
+    localStorage.removeItem(DELETIONS_KEY)
   } else {
-    writeJson(DELETED_ENTRIES_KEY, deletions)
+    writeJson(DELETIONS_KEY, deletions)
   }
 }
 
@@ -81,7 +90,7 @@ export function removeDeletions(ids: Iterable<string>): void {
   writeDeletions(deletions)
 }
 
-const readUserId = (): string | null =>
+export const readUserId = (): string | null =>
   (readJson(USER_KEY) as { id?: string } | null)?.id ?? null
 
 /**

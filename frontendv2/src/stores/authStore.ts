@@ -239,6 +239,8 @@ interface AuthState {
   googleLogin: (credential: string) => Promise<void>
   logout: () => Promise<void>
   refreshAuth: () => Promise<void>
+  /** Goes on without an account, after a token expired or another tab signed out. */
+  endSession: () => Promise<void>
   clearError: () => void
   syncUserPreferences: () => Promise<void>
 }
@@ -666,6 +668,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         console.warn('Failed to reset WebSocket sync after logout:', e)
       }
     }
+  },
+
+  endSession: async () => {
+    set({ user: null, isAuthenticated: false, isAuthInitialized: true })
+
+    // Keep the data here, and stop receiving that of the account
+    useLogbookStore.getState()?.setLocalMode?.(true)
+    useLogbookStore.getState()?.disableRealtimeSync?.()
+    usePlanningStore.getState()?.setLocalMode?.(true)
+    const { resetWebSocketSync } = await import('../services/webSocketSync')
+    resetWebSocketSync()
   },
 
   refreshAuth: async () => {

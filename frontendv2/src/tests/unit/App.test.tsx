@@ -104,6 +104,34 @@ describe('App', () => {
     window.history.pushState({}, '', '/')
   })
 
+  it('follows another tab that signs in to another account', async () => {
+    const endSession = vi.fn().mockResolvedValue(undefined)
+    const state = {
+      isAuthInitialized: true,
+      refreshAuth: mockRefreshAuth,
+      user: { id: 'anna' },
+      endSession,
+    }
+    vi.mocked(useAuthStore).mockReturnValue(state)
+    useAuthStore.getState = vi.fn(() => state) as never
+    render(<App />)
+    await waitFor(() => expect(mockRefreshAuth).toHaveBeenCalledTimes(2))
+
+    const store = (id: string) => {
+      vi.mocked(localStorage.getItem).mockImplementation(key =>
+        key === 'mirubato:user' ? JSON.stringify({ id }) : null
+      )
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: 'mirubato:user' })
+      )
+    }
+    store('anna')
+    expect(endSession).not.toHaveBeenCalled()
+    store('ben')
+    await waitFor(() => expect(mockRefreshAuth).toHaveBeenCalledTimes(3))
+    expect(endSession).toHaveBeenCalledTimes(1)
+  })
+
   it('should render home page at root path', () => {
     render(
       <MemoryRouter initialEntries={['/']}>

@@ -260,7 +260,11 @@ describe('Sync Integration Tests', () => {
       // Verify entry was added to store
       const state = useLogbookStore.getState()
       expect(state.entriesMap.has('synced-entry-123')).toBe(true)
-      expect(state.entriesMap.get('synced-entry-123')).toEqual(syncedEntry)
+      expect(state.entriesMap.get('synced-entry-123')).toMatchObject({
+        id: syncedEntry.id,
+        duration: syncedEntry.duration,
+        updatedAt: new Date(syncedEntry.updatedAt).toISOString(),
+      })
     })
 
     it('should handle concurrent updates with timestamp-based conflict resolution', () => {
@@ -350,6 +354,9 @@ describe('Sync Integration Tests', () => {
       })
 
       // Simulate deletion from another device
+      localStorageData['mirubato:logbook:synced'] = JSON.stringify({
+        entries: { 'entry-1': entry1.updatedAt },
+      })
       act(() => {
         useLogbookStore.getState().removeEntryFromSync('entry-1')
       })

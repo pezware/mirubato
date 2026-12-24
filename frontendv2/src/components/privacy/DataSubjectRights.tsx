@@ -14,7 +14,6 @@ import {
 } from 'lucide-react'
 import { Button, Card, Modal, Input } from '../ui'
 import { useAuthStore } from '../../stores/authStore'
-import { nextEditTime } from '@mirubato/utils'
 import { useLogbookStore } from '../../stores/logbookStore'
 import { useRepertoireStore } from '../../stores/repertoireStore'
 import { usePlanningStore } from '../../stores/planningStore'
@@ -346,20 +345,7 @@ export function DataSubjectRights() {
     try {
       // Import logbook entries
       if (importPreview.logbook?.length > 0) {
-        const existingEntries = safeParseJson<LogbookEntry[]>(
-          'mirubato:logbook:entries',
-          []
-        )
-        const existingIds = new Set(existingEntries.map(e => e.id))
-        const newEntries = importPreview.logbook
-          .filter(e => !existingIds.has(e.id))
-          // Newer than a deletion, so that deleted entries can be restored
-          .map(e => ({ ...e, updatedAt: nextEditTime({ ...e }) }))
-        const mergedEntries = [...existingEntries, ...newEntries]
-        localStorage.setItem(
-          'mirubato:logbook:entries',
-          JSON.stringify(mergedEntries)
-        )
+        await useLogbookStore.getState().importEntries(importPreview.logbook)
       }
 
       // Import goals

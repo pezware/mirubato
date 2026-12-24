@@ -155,6 +155,22 @@ function App() {
     }
   }, [refreshAuth, enableRealtimeSync, enableRepertoireSync])
 
+  // Follow another tab that signs out or in, so that this one doesn't go on
+  // with the data of the account before
+  useEffect(() => {
+    const followOtherTab = async ({ key }: StorageEvent) => {
+      if (key !== 'mirubato:user' && key !== null) return
+      const { user, endSession } = useAuthStore.getState()
+      const stored = localStorage.getItem('mirubato:user')
+      const storedId = stored ? (JSON.parse(stored) as { id: string }).id : null
+      if (storedId === (user?.id ?? null)) return
+      if (user) await endSession()
+      if (storedId) await refreshAuth()
+    }
+    window.addEventListener('storage', followOtherTab)
+    return () => window.removeEventListener('storage', followOtherTab)
+  }, [refreshAuth])
+
   // Show loading screen while auth is being determined
   if (!isAuthInitialized) {
     return <PageLoader />
