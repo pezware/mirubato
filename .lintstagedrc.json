@@ -7,10 +7,6 @@
     "pnpm --filter @mirubato/api exec eslint --fix",
     "pnpm --filter @mirubato/api exec vitest related --run --no-coverage --passWithNoTests"
   ],
-  "dictionary/**/*.{ts,tsx}": [
-    "pnpm --filter @mirubato/dictionary exec eslint --fix",
-    "pnpm --filter @mirubato/dictionary exec vitest related --run --no-coverage --passWithNoTests"
-  ],
   "**/*.{js,jsx,ts,tsx,json,css,md,yml,yaml,html,cjs,mjs,graphql}": [
     "prettier --write"
   ]

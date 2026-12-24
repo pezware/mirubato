@@ -18,10 +18,9 @@ jobs:
       frontendv2: ${{ steps.filter.outputs.frontendv2 }}
       api: ${{ steps.filter.outputs.api }}
       scores: ${{ steps.filter.outputs.scores }}
-      dictionary: ${{ steps.filter.outputs.dictionary }}
       packages_ui: ${{ steps.filter.outputs.packages_ui }}
       shared: ${{ steps.filter.outputs.shared }}
-      any_workspace: ${{ steps.filter.outputs.frontendv2 == 'true' || steps.filter.outputs.api == 'true' || steps.filter.outputs.scores == 'true' || steps.filter.outputs.dictionary == 'true' || steps.filter.outputs.packages_ui == 'true' || steps.filter.outputs.shared == 'true' || steps.filter.outputs.other == 'true' }}
+      any_workspace: ${{ steps.filter.outputs.frontendv2 == 'true' || steps.filter.outputs.api == 'true' || steps.filter.outputs.scores == 'true' || steps.filter.outputs.packages_ui == 'true' || steps.filter.outputs.shared == 'true' || steps.filter.outputs.other == 'true' }}
     steps:
       - uses: actions/checkout@v6.0.2
       - uses: dorny/paths-filter@v4
@@ -35,8 +34,6 @@ jobs:
               - 'api/**'
             scores:
               - 'scores/**'
-            dictionary:
-              - 'dictionary/**'
             packages_ui:
               - 'packages/ui/**'
             shared:
@@ -189,29 +186,6 @@ jobs:
 
       - name: Run tests for scores
         run: pnpm --filter @mirubato/scores run test:unit
-
-  test-dictionary:
-    name: Test dictionary
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.dictionary == 'true' || needs.changes.outputs.shared == 'true' || github.ref == 'refs/heads/main'
-    steps:
-      - uses: actions/checkout@v6.0.2
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v5
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: '20'
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Run tests for dictionary
-        run: pnpm --filter @mirubato/dictionary run test:unit
 
   test-packages:
     name: Test packages
@@ -454,34 +428,6 @@ jobs:
       - name: Build scores
         run: pnpm --filter @mirubato/scores run build
 
-  build-dictionary:
-    name: Build dictionary
-    runs-on: ubuntu-latest
-    needs: [changes, lint, type-check, test-dictionary]
-    if: |
-      always() &&
-      (needs.changes.outputs.dictionary == 'true' || needs.changes.outputs.shared == 'true' || github.ref == 'refs/heads/main') &&
-      (needs.lint.result == 'success' || needs.lint.result == 'skipped') &&
-      (needs.type-check.result == 'success' || needs.type-check.result == 'skipped') &&
-      (needs.test-dictionary.result == 'success' || needs.test-dictionary.result == 'skipped')
-    steps:
-      - uses: actions/checkout@v6.0.2
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v5
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: '20'
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build dictionary
-        run: pnpm --filter @mirubato/dictionary run build
-
   e2e-tests:
     name: E2E Tests (Shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
     runs-on: ubuntu-latest
@@ -623,14 +569,12 @@ jobs:
         test-frontendv2,
         test-api,
         test-scores,
-        test-dictionary,
         test-packages,
         staging-check,
         agent-review,
         build-frontendv2,
         build-api,
         build-scores,
-        build-dictionary,
         e2e-tests,
         smoke-tests,
       ]

@@ -38,7 +38,6 @@ for package_file in package.json \
                    frontendv2/package.json \
                    api/package.json \
                    scores/package.json \
-                   dictionary/package.json \
                    sync-worker/package.json \
                    service-template/package.json; do
     if [ -f "$package_file" ]; then

@@ -28,7 +28,6 @@ shared/**/*.d.ts
 
 # Security and secrets
 .secrets
-dictionary/.secrets
 
 # Cloudflare
 .wrangler/

@@ -24,7 +24,7 @@ Edge-first music education platform running entirely on Cloudflare Workers.
 
 ## How
 
-- Five microservices deployed as Cloudflare Workers
+- Four microservices deployed as Cloudflare Workers
 - Edge SQL (D1) for data persistence
 - WebSocket (Durable Objects) for real-time sync
 - AI integration for intelligent features
@@ -39,7 +39,7 @@ Edge-first music education platform running entirely on Cloudflare Workers.
 ### Microservices Architecture
 
 **Why**: Independent teams can deploy without coordination.
-**How**: Five services with separate databases, clear API contracts, and isolated failure domains.
+**How**: Four services with separate databases, clear API contracts, and isolated failure domains.
 
 ### Offline-First Frontend
 
@@ -59,29 +59,28 @@ Edge-first music education platform running entirely on Cloudflare Workers.
 │                    (300+ Global Locations)                       │
 └─────────────────────┬───────────────────────────────────────────┘
                       │
-    ┌─────────────────┼─────────────┬────────────┬────────────┬────────────┐
-    │                 │             │            │            │            │
-┌───▼──────────┐  ┌──▼──────────┐  ┌▼──────────┐ ┌▼──────────┐ ┌▼──────────┐
-│  Frontend     │  │   API       │  │  Scores   │ │Dictionary │ │Sync Worker│
-│  Worker       │  │   Worker    │  │  Worker   │ │  Worker   │ │  Worker   │
-│ (React SPA)   │  │ (Sync API)  │  │(PDF + AI) │ │(AI Terms) │ │(WebSocket)│
-└───┬──────────┘  └──┬──────────┘  └─┬─────────┘ └─┬─────────┘ └─┬─────────┘
-    │                 │               │             │             │
-┌───▼──────────┐  ┌──▼──────────┐  ┌─▼─────────┐ ┌─▼─────────┐ ┌─▼─────────┐
-│    ASSETS     │  │ D1 Database │  │D1 + R2    │ │D1 + KV    │ │  Durable  │
-│   Binding     │  │ KV (Cache)  │  │AI + Queue │ │AI + Queue │ │  Objects  │
-└───────────────┘  └──────────────┘  └───────────┘ └───────────┘ └───────────┘
+    ┌─────────────────┼─────────────┬────────────┐
+    │                 │             │            │
+┌───▼──────────┐  ┌──▼──────────┐  ┌▼──────────┐ ┌▼──────────┐
+│  Frontend     │  │   API       │  │  Scores   │ │Sync Worker│
+│  Worker       │  │   Worker    │  │  Worker   │ │  Worker   │
+│ (React SPA)   │  │ (Sync API)  │  │(PDF + AI) │ │(WebSocket)│
+└───┬──────────┘  └──┬──────────┘  └─┬─────────┘ └─┬─────────┘
+    │                 │               │             │
+┌───▼──────────┐  ┌──▼──────────┐  ┌─▼─────────┐ ┌─▼─────────┐
+│    ASSETS     │  │ D1 Database │  │D1 + R2    │ │  Durable  │
+│   Binding     │  │ KV (Cache)  │  │AI + Queue │ │  Objects  │
+└───────────────┘  └──────────────┘  └───────────┘ └───────────┘
 ```
 
 ## Core Services Summary
 
-| Service         | Purpose                  | Key Technologies        | Code References                       |
-| --------------- | ------------------------ | ----------------------- | ------------------------------------- |
-| **Frontend**    | React SPA delivery       | Worker + ASSETS binding | `frontendv2/src/index.js`             |
-| **API**         | Auth & sync coordination | Hono, D1, JWT (HS256)   | `api/src/api/routes.ts`               |
-| **Scores**      | PDF processing & AI      | R2, Browser API, AI     | `scores/src/api/handlers/import.ts`   |
-| **Dictionary**  | Music terms with AI      | D1, AI embeddings       | `dictionary/src/routes/dictionary.ts` |
-| **Sync Worker** | Real-time WebSocket      | Durable Objects         | `sync-worker/src/syncCoordinator.ts`  |
+| Service         | Purpose                  | Key Technologies        | Code References                      |
+| --------------- | ------------------------ | ----------------------- | ------------------------------------ |
+| **Frontend**    | React SPA delivery       | Worker + ASSETS binding | `frontendv2/src/index.js`            |
+| **API**         | Auth & sync coordination | Hono, D1, JWT (HS256)   | `api/src/api/routes.ts`              |
+| **Scores**      | PDF processing & AI      | R2, Browser API, AI     | `scores/src/api/handlers/import.ts`  |
+| **Sync Worker** | Real-time WebSocket      | Durable Objects         | `sync-worker/src/syncCoordinator.ts` |
 
 **Service Details**: See [Microservices Architecture](./microservices.md) for comprehensive service documentation.
 
@@ -160,7 +159,6 @@ Magic link request → Rate limit → Send email → Verify token → JWT cookie
 **Data Isolation**:
 
 - User ID validation on all queries — `api/src/api/handlers/sync.ts`
-- Service auth headers (Dictionary) — `dictionary/src/middleware/auth.ts:45-73`
 - CORS with explicit origins — `api/src/index.ts:19-29`
 
 ## Performance Metrics
@@ -227,7 +225,6 @@ Magic link request → Rate limit → Send email → Verify token → JWT cookie
 http://www-mirubato.localhost:4000      # Frontend (HMR: 4001)
 http://api-mirubato.localhost:9797      # API
 http://scores-mirubato.localhost:9788   # Scores
-http://dictionary-mirubato.localhost:9799 # Dictionary
 ws://localhost:8787/sync/ws?userId=<id>&token=<jwt> # WebSocket
 
 # Quick start
@@ -278,7 +275,6 @@ GitHub Push → GitHub Actions → Wrangler Deploy → Cloudflare Edge
 
 - API health: `api/src/api/handlers/health.ts`
 - Scores health: `scores/src/api/handlers/health.ts`
-- Dictionary health: `dictionary/src/api/handlers/health.ts`
 - Sync health: `sync-worker/src/index.ts:57-75`
 
 **Observability**:

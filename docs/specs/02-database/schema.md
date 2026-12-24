@@ -35,7 +35,6 @@ Service-isolated D1 databases with migration-driven schema evolution.
 | ----------- | ---------- | --------------------------------------- | --------------- | --------------------------- |
 | API         | `DB`       | Users, sync data, repertoire, goals     | 11 migrations   | 0010_add_dropped_status.sql |
 | Scores      | `DB`       | Scores metadata, collections, pages     | 18 migrations   | 0018_add_normalized_id.sql  |
-| Dictionary  | `DB`       | Terms, embeddings, analytics            | 8 migrations    | 0008_add_queue_tables.sql   |
 | Sync Worker | (uses API) | Shares API database for sync operations | N/A             | N/A                         |
 
 **Code References**:
@@ -177,57 +176,6 @@ Service-isolated D1 databases with migration-driven schema evolution.
 - Purpose: Track score usage metrics
 - Key columns: `score_id`, `view_count`, `download_count`, `render_count`
 - Source: `scores/migrations/0001_initial_schema.sql`
-
-## Dictionary Service Database
-
-### Core Tables
-
-**Dictionary Entries Table**
-
-- Purpose: Music terminology definitions
-- Key columns: `term`, `normalized_term`, `lang`, `definition`, `metadata` (JSON)
-- Languages: `en`, `es`, `fr`, `de`, `zh-TW`, `zh-CN`
-- Unique: `(normalized_term, lang)`
-- Quality: `overall_score` for ranking
-- Source: `dictionary/migrations/0001_initial_schema.sql`
-
-**Term Embeddings Table**
-
-- Purpose: Semantic search vectors
-- Key columns: `entry_id`, `embedding` (BLOB), `model`, `dimension`
-- Models: Various Cloudflare AI embedding models
-- Source: `dictionary/migrations/0002_add_embeddings.sql`
-
-### Analytics & Queues
-
-**Search Analytics Table**
-
-- Purpose: Track search patterns
-- Key columns: `term`, `normalized_term`, `result_count`, `search_type`
-- Source: `dictionary/migrations/0003_add_analytics.sql`
-
-**AI Token Usage Table**
-
-- Purpose: Track AI API usage
-- Key columns: `date`, `model`, `tokens`
-- Primary key: `(date, model)`
-- Source: `dictionary/migrations/0006_add_ai_token_usage.sql`
-
-**Queue Tables**
-
-- Seed queue: Terms to generate
-- Manual review queue: Terms needing review
-- Dead letter queue: Failed processing
-- Source: `dictionary/migrations/0008_add_queue_tables.sql`
-
-### Supporting Tables
-
-- `user_feedback` — User ratings on definitions
-- `related_terms` — Term relationships
-- `ai_model_usage` — Model performance metrics
-- `cache_metrics` — Cache hit/miss tracking
-- `daily_statistics` — Aggregated daily metrics
-- `export_history` — Data export tracking
 
 ## Data Conventions
 

@@ -50,9 +50,6 @@ export default defineConfig(({ mode }) => {
             API_URL: bindings.text('http://api-mirubato.localhost:9797'),
             FRONTEND_URL: bindings.text('http://www-mirubato.localhost:4000'),
             SCORES_URL: bindings.text('http://scores-mirubato.localhost:9788'),
-            DICTIONARY_URL: bindings.text(
-              'http://dictionary-mirubato.localhost:9799'
-            ),
             DB: bindings.d1({
               name: 'mirubato-dev',
               id: '00000000-0000-4000-8000-000000000001',
@@ -76,9 +73,6 @@ export default defineConfig(({ mode }) => {
             API_URL: bindings.text('https://api-staging.mirubato.com'),
             FRONTEND_URL: bindings.text('https://staging.mirubato.com'),
             SCORES_URL: bindings.text('https://scores-staging.mirubato.com'),
-            DICTIONARY_URL: bindings.text(
-              'https://dictionary-staging.mirubato.com'
-            ),
             DB: bindings.d1({
               name: 'mirubato-dev',
               id: '4510137a-7fdf-4fcd-83c9-a1b0adb7fe3e',
@@ -104,7 +98,6 @@ export default defineConfig(({ mode }) => {
             API_URL: bindings.text('https://api.mirubato.com'),
             FRONTEND_URL: bindings.text('https://mirubato.com'),
             SCORES_URL: bindings.text('https://scores.mirubato.com'),
-            DICTIONARY_URL: bindings.text('https://dictionary.mirubato.com'),
             DB: bindings.d1({
               name: 'mirubato-prod',
               id: '31ecc854-aecf-4994-8bda-7a9cd3055122',

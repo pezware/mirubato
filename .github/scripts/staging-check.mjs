@@ -7,12 +7,11 @@ export const BUILDS = [
   'mirubato-frontendv2-staging',
   'mirubato-api-staging',
   'mirubato-scores-staging',
-  'mirubato-dictionary-staging',
   'mirubato-sync-worker-staging',
 ].map(worker => `Workers Builds: ${worker}`)
 
 const FRONTEND = 'https://staging.mirubato.com/'
-const SERVICES = ['api', 'scores', 'dictionary', 'sync'].map(
+const SERVICES = ['api', 'scores', 'sync'].map(
   name => `https://${name}-staging.mirubato.com/health`
 )
 const BUILD_TIMEOUT_MS = 20 * 60 * 1000

@@ -234,7 +234,7 @@ Plan separate pipelines:
 5. **Full multimodal** (audio/video to LLM when cost-effective)
    You can roll these out incrementally:
 
-- v1: text + practice logs + music dictionary
+- v1: text + practice logs
 - v2: add basic audio analytics (tempo, segmentation)
 - v3: add score-aware feedback (via OCR/OMR)
 - v4: add posture/video analysis for specific instruments
@@ -382,7 +382,7 @@ Once stable:
 - Simple planning tools (no audio yet)
 - Roll out:
 - Practice companion in mirubato
-- Music dictionary + practice advice
+- Practice advice
 
 ### Phase 2 – Audio-aware Feedback (2–4 months)
 

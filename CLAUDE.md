@@ -39,7 +39,6 @@ pnpm run hooks:install   # Git hooks; pnpm install skips them (.npmrc sets ignor
 # Frontend: http://www-mirubato.localhost:4000
 # API: http://api-mirubato.localhost:9797
 # Scores: http://scores-mirubato.localhost:9788
-# Dictionary: http://dictionary-mirubato.localhost:9799
 ```
 
 ### Most Common Commands
@@ -54,7 +53,6 @@ pnpm run build                # Build all services for production
 cd frontendv2 && pnpm run dev  # Frontend only
 cd api && pnpm run dev         # API only
 cd scores && pnpm run dev      # Scores service only
-cd dictionary && pnpm run dev  # Dictionary service only
 cd sync-worker && pnpm run dev # Sync service (if needed)
 
 # Testing
@@ -111,18 +109,18 @@ Built on Cloudflare's edge infrastructure for global performance and offline-fir
 │                    (300+ Global Locations)               │
 └─────────────────────┬───────────────────────────────────┘
                       │
-    ┌─────────────────┼─────────────┬────────────┬────────────┬────────────┐
-    │                 │             │            │            │            │
-┌───▼──────────┐  ┌──▼──────────┐  ┌▼──────────┐ ┌▼──────────┐ ┌▼──────────┐
-│  Frontend     │  │   API       │  │  Scores   │ │Dictionary │ │Sync Worker│
-│  Worker       │  │   Worker    │  │  Worker   │ │  Worker   │ │  Worker   │
-│ (React SPA)   │  │ (REST API)  │  │(PDF + AI) │ │(AI Terms) │ │(WebSocket)│
-└───┬──────────┘  └──┬──────────┘  └─┬─────────┘ └─┬─────────┘ └─┬─────────┘
-    │                 │               │             │             │
-┌───▼──────────┐  ┌──▼──────────┐  ┌─▼─────────┐ ┌─▼─────────┐ ┌─▼─────────┐
-│ Static Assets │  │ D1 Database │  │D1 + R2    │ │D1 + AI    │ │  Durable  │
-│     (CDN)     │  │  KV Cache   │  │KV + Queue │ │Embeddings │ │  Objects  │
-└───────────────┘  └──────────────┘  └───────────┘ └───────────┘ └───────────┘
+    ┌─────────────────┼─────────────┬────────────┐
+    │                 │             │            │
+┌───▼──────────┐  ┌──▼──────────┐  ┌▼──────────┐ ┌▼──────────┐
+│  Frontend     │  │   API       │  │  Scores   │ │Sync Worker│
+│  Worker       │  │   Worker    │  │  Worker   │ │  Worker   │
+│ (React SPA)   │  │ (REST API)  │  │(PDF + AI) │ │(WebSocket)│
+└───┬──────────┘  └──┬──────────┘  └─┬─────────┘ └─┬─────────┘
+    │                 │               │             │
+┌───▼──────────┐  ┌──▼──────────┐  ┌─▼─────────┐ ┌─▼─────────┐
+│ Static Assets │  │ D1 Database │  │D1 + R2    │ │  Durable  │
+│     (CDN)     │  │  KV Cache   │  │KV + Queue │ │  Objects  │
+└───────────────┘  └──────────────┘  └───────────┘ └───────────┘
 ```
 
 For detailed architecture documentation, see:
@@ -183,12 +181,11 @@ GH_TOKEN=$(gh auth token --user achtungandy) gh pr create ...
 
 ### Local Development URLs
 
-| Service    | URL                                       | Port | Health Check |
-| ---------- | ----------------------------------------- | ---- | ------------ |
-| Frontend   | http://www-mirubato.localhost:4000        | 4000 | N/A (SPA)    |
-| API        | http://api-mirubato.localhost:9797        | 9797 | /health      |
-| Scores     | http://scores-mirubato.localhost:9788     | 9788 | /health      |
-| Dictionary | http://dictionary-mirubato.localhost:9799 | 9799 | /health      |
+| Service  | URL                                   | Port | Health Check |
+| -------- | ------------------------------------- | ---- | ------------ |
+| Frontend | http://www-mirubato.localhost:4000    | 4000 | N/A (SPA)    |
+| API      | http://api-mirubato.localhost:9797    | 9797 | /health      |
+| Scores   | http://scores-mirubato.localhost:9788 | 9788 | /health      |
 
 **Note**: `pnpm run dev:scorebook` automatically starts the API and Scores workers (with test PDFs seeded) and then launches the frontend.
 
@@ -599,7 +596,7 @@ gemini -p "@frontendv2/src/ @api/src/ Has authentication been implemented?"
 gemini -p "@frontendv2/src/ List all React hooks that handle WebSocket connections"
 
 # Check Cloudflare Workers patterns
-gemini -p "@api/src/ @scores/src/ @dictionary/src/ Show all Hono route handlers"
+gemini -p "@api/src/ @scores/src/ Show all Hono route handlers"
 
 # Analyze test coverage
 gemini -p "@frontendv2/src/ @*/src/**/*.test.* What components lack test coverage?"
@@ -616,7 +613,6 @@ mirubato/
 ├── frontendv2/          # React SPA (Vite + TypeScript)
 ├── api/                 # Main API Worker (Hono + D1)
 ├── scores/              # Sheet Music Worker (PDF + AI)
-├── dictionary/          # Music Terms Worker (AI + KV)
 ├── sync-worker/         # Real-time Sync Worker (WebSockets + D1)
 └── package.json         # Root workspace configuration
 ```

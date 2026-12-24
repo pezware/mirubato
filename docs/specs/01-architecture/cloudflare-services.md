@@ -6,18 +6,18 @@ This document defines how Mirubato utilizes Cloudflare's edge computing platform
 
 ## Service Overview
 
-| Service               | Status     | Purpose                         | Primary Users      |
-| --------------------- | ---------- | ------------------------------- | ------------------ |
-| **Workers**           | ✅ Active  | Edge runtime for all services   | All microservices  |
-| **D1**                | ✅ Active  | SQL database at the edge        | API, Sync, Scores  |
-| **R2**                | ✅ Active  | Object storage for binaries     | Scores service     |
-| **KV**                | ✅ Active  | Edge caching layer              | API, Scores        |
-| **Queues**            | ✅ Active  | Async task processing           | Scores service     |
-| **Durable Objects**   | ✅ Active  | Stateful WebSocket coordination | Sync service       |
-| **Workers AI**        | ✅ Active  | ML inference at edge            | Dictionary, Scores |
-| **Browser Rendering** | ✅ Active  | Headless browser operations     | Scores service     |
-| **Analytics Engine**  | 🔄 Planned | Custom metrics collection       | Not implemented    |
-| **Rate Limiting**     | ✅ Active  | API abuse prevention            | API service        |
+| Service               | Status     | Purpose                         | Primary Users     |
+| --------------------- | ---------- | ------------------------------- | ----------------- |
+| **Workers**           | ✅ Active  | Edge runtime for all services   | All microservices |
+| **D1**                | ✅ Active  | SQL database at the edge        | API, Sync, Scores |
+| **R2**                | ✅ Active  | Object storage for binaries     | Scores service    |
+| **KV**                | ✅ Active  | Edge caching layer              | API, Scores       |
+| **Queues**            | ✅ Active  | Async task processing           | Scores service    |
+| **Durable Objects**   | ✅ Active  | Stateful WebSocket coordination | Sync service      |
+| **Workers AI**        | ✅ Active  | ML inference at edge            | Scores            |
+| **Browser Rendering** | ✅ Active  | Headless browser operations     | Scores service    |
+| **Analytics Engine**  | 🔄 Planned | Custom metrics collection       | Not implemented   |
+| **Rate Limiting**     | ✅ Active  | API abuse prevention            | API service       |
 
 ---
 
@@ -46,7 +46,6 @@ This document defines how Mirubato utilizes Cloudflare's edge computing platform
 - `api/src/index.ts` — Main API Worker export
 - `scores/src/index.ts` — Scores service with queue handler
 - `sync-worker/src/index.ts` — WebSocket upgrade handler
-- `dictionary/src/index.ts` — Dictionary service with fetch/queue/scheduled handlers
 
 **Operational Limits**:
 
@@ -163,7 +162,6 @@ This document defines how Mirubato utilizes Cloudflare's edge computing platform
 
 - `api/src/utils/cache.ts` — API cache middleware
 - `scores/src/utils/cache.ts` — Cache header utilities
-- `dictionary/src/services/storage/cache-service.ts` — Cache service class
 
 **Operational Limits**:
 
@@ -275,15 +273,11 @@ This document defines how Mirubato utilizes Cloudflare's edge computing platform
 **How**:
 
 - Vision models for score analysis
-- Text models for definitions
-- Embeddings for semantic search
 - Structured output with JSON mode
 
 **Code References**:
 
-- `dictionary/src/services/ai/cloudflare-ai-service.ts` — AI content generation and embeddings
 - `scores/src/services/cloudflareAiExtractor.ts` — Score metadata extraction
-- `dictionary/src/services/ai/embeddings-service.ts` — Semantic search embeddings
 
 **Operational Limits** (typical, subject to Cloudflare limits):
 
@@ -425,10 +419,6 @@ graph TD
     A --> K[Sync Worker]
     K --> L[Durable Objects]
     K --> C
-
-    A --> M[Dictionary Worker]
-    M --> J
-    M --> D
 ```
 
 ## Cost Optimization

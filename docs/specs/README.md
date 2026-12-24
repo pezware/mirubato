@@ -59,8 +59,6 @@ This is the entry point for Mirubato’s technical specifications. It serves as 
   - `05-features/analytics.md`
 - Practice Tools: metronome, counters, theory
   - `05-features/practice-tools.md`
-- Dictionary: music terms and multi-language content
-  - `05-features/dictionary.md`
 
 ## 06. Integrations
 

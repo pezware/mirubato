@@ -18,12 +18,11 @@
 
 ## Migration Locations
 
-| Service     | Directory                | Count    | Purpose                        |
-| ----------- | ------------------------ | -------- | ------------------------------ |
-| API         | `api/migrations/`        | 11 files | Users, sync, repertoire, goals |
-| Scores      | `scores/migrations/`     | 18 files | Scores, collections, analytics |
-| Dictionary  | `dictionary/migrations/` | 8 files  | Terms, embeddings, queues      |
-| Sync Worker | (uses API DB)            | N/A      | Shares API database            |
+| Service     | Directory            | Count    | Purpose                        |
+| ----------- | -------------------- | -------- | ------------------------------ |
+| API         | `api/migrations/`    | 11 files | Users, sync, repertoire, goals |
+| Scores      | `scores/migrations/` | 18 files | Scores, collections, analytics |
+| Sync Worker | (uses API DB)        | N/A      | Shares API database            |
 
 **Code References**:
 
@@ -193,13 +192,6 @@ ALTER TABLE new_table RENAME TO old_table;
 - Composer canonicalization (migration 0017)
 - Collections evolution (0014-0015)
 - Source: `scores/migrations/`
-
-### Dictionary Migrations
-
-- Embedding support added incrementally
-- Queue tables for async processing
-- Analytics tracking tables
-- Source: `dictionary/migrations/`
 
 ## Rollback Strategy
 

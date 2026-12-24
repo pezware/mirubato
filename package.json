@@ -9,7 +9,6 @@
     "frontendv2",
     "api",
     "scores",
-    "dictionary",
     "sync-worker"
   ],
   "scripts": {

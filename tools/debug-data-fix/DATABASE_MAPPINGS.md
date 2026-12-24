@@ -28,20 +28,6 @@
 - **Database ID**: eb2baa9e-c67f-45e1-bf79-cd2cf781e92e
 - **Domain**: scores-staging.mirubato.com
 
-## Dictionary Service Database IDs
-
-### Production
-
-- **Database Name**: mirubato-dictionary-production
-- **Database ID**: bcb9546e-c5ef-43f7-a462-3472fa3fae89
-- **Domain**: dictionary.mirubato.com
-
-### Staging
-
-- **Database Name**: mirubato-dictionary-staging
-- **Database ID**: 1cc0df2f-aac5-41a9-b6d5-405f7d40b740
-- **Domain**: dictionary-staging.mirubato.com
-
 ## Sync Worker Database IDs
 
 ### Production
@@ -59,7 +45,7 @@
 ## Important Notes
 
 1. **API and Sync Worker share the same database** - Both use mirubato-prod/mirubato-dev
-2. **Scores and Dictionary have separate databases** - Each service has its own database
+2. **Scores has a separate database**
 3. **Staging uses "mirubato-dev" naming** - Despite being staging environment
 
 ## Debug Tool Configuration
