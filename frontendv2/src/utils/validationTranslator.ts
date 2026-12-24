@@ -1,4 +1,3 @@
-import type { z } from 'zod'
 import i18n from '@/i18n/config'
 
 /**
@@ -61,50 +60,4 @@ export function translateValidationError(
 
   // Return the original message if it's not an i18n key
   return message
-}
-
-/**
- * Translates all errors in a ZodError object
- */
-export function translateZodErrors(error: z.ZodError): z.ZodError {
-  const translatedIssues = error.issues.map(issue => ({
-    ...issue,
-    message: translateValidationError(issue.message) ?? issue.message,
-  }))
-
-  return {
-    ...error,
-    issues: translatedIssues,
-  }
-}
-
-/**
- * Gets a translated field error from a ZodError
- */
-export function getTranslatedFieldError(
-  errors: z.ZodError | undefined,
-  field: string
-): string | undefined {
-  if (!errors) return undefined
-
-  const fieldError = errors.issues.find(err => err.path.join('.') === field)
-  if (!fieldError) return undefined
-
-  return translateValidationError(fieldError.message)
-}
-
-/**
- * Gets all translated errors from a ZodError
- */
-export function getAllTranslatedErrors(
-  errors: z.ZodError | undefined
-): string[] {
-  if (!errors) return []
-
-  return errors.issues.map(err => {
-    const path = err.path.join('.')
-    const translatedMessage =
-      translateValidationError(err.message) ?? err.message
-    return path ? `${path}: ${translatedMessage}` : translatedMessage
-  })
 }

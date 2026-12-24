@@ -9,13 +9,3 @@ export const LogPracticeButton = createProtectedButton({
   loadingText: 'Opening form...',
   showLoadingState: true,
 })
-
-/**
- * Pre-configured protected button for form submissions
- */
-export const SubmitButton = createProtectedButton({
-  variant: 'primary',
-  debounceMs: 500,
-  loadingText: 'Submitting...',
-  showLoadingState: true,
-})

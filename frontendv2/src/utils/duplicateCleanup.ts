@@ -14,16 +14,6 @@ export interface DuplicateEntry {
   reason: string
 }
 
-export interface CleanupResult {
-  duplicatesFound: number
-  duplicatesRemoved: number
-  entriesPreserved: number
-  conflicts: Array<{
-    ids: string[]
-    reason: string
-  }>
-}
-
 /**
  * Content signature for duplicate detection
  * More sophisticated than the time-window approach
@@ -177,82 +167,6 @@ function scoreEntryCompleteness(entry: LogbookEntry): number {
 }
 
 /**
- * Clean up duplicates from an array of entries
- */
-export function cleanupDuplicates(entries: LogbookEntry[]): CleanupResult {
-  const duplicates = detectDuplicates(entries)
-  const result: CleanupResult = {
-    duplicatesFound: duplicates.length,
-    duplicatesRemoved: 0,
-    entriesPreserved: entries.length,
-    conflicts: [],
-  }
-
-  if (duplicates.length === 0) {
-    return result
-  }
-
-  // Group duplicates by original entry
-  const duplicateGroups = new Map<string, DuplicateEntry[]>()
-  for (const dup of duplicates) {
-    if (!duplicateGroups.has(dup.duplicateOf)) {
-      duplicateGroups.set(dup.duplicateOf, [])
-    }
-    duplicateGroups.get(dup.duplicateOf)!.push(dup)
-  }
-
-  // Process each group
-  const entriesToRemove = new Set<string>()
-
-  for (const [originalId, groupDuplicates] of duplicateGroups) {
-    const originalEntry = entries.find(e => e.id === originalId)
-    if (!originalEntry) {
-      // Original entry not found, mark as conflict
-      result.conflicts.push({
-        ids: groupDuplicates.map(d => d.entry.id),
-        reason: `Original entry ${originalId} not found`,
-      })
-      continue
-    }
-
-    // Find the best entry among all duplicates and original
-    let bestEntry = originalEntry
-    const allEntries = [originalEntry, ...groupDuplicates.map(d => d.entry)]
-
-    for (const entry of allEntries) {
-      if (entry !== bestEntry) {
-        bestEntry = chooseBestEntry(bestEntry, entry)
-      }
-    }
-
-    // Mark all others for removal
-    for (const entry of allEntries) {
-      if (entry !== bestEntry) {
-        entriesToRemove.add(entry.id)
-      }
-    }
-  }
-
-  // Update result statistics
-  result.duplicatesRemoved = entriesToRemove.size
-  result.entriesPreserved = entries.length - result.duplicatesRemoved
-
-  console.log(`[DuplicateCleanup] Found ${result.duplicatesFound} duplicates`)
-  console.log(`[DuplicateCleanup] Removing ${result.duplicatesRemoved} entries`)
-  console.log(
-    `[DuplicateCleanup] Preserving ${result.entriesPreserved} entries`
-  )
-
-  if (result.conflicts.length > 0) {
-    console.warn(
-      `[DuplicateCleanup] ${result.conflicts.length} conflicts need manual resolution`
-    )
-  }
-
-  return result
-}
-
-/**
  * Remove duplicates from entries array (non-destructive)
  */
 export function removeDuplicates(entries: LogbookEntry[]): LogbookEntry[] {
@@ -292,16 +206,4 @@ export function getDuplicateReport(entries: LogbookEntry[]): {
       lowConfidence: duplicates.filter(d => d.confidence < 0.7).length,
     },
   }
-}
-
-/**
- * Merge entries with user approval for conflicts
- */
-export function mergeEntriesWithApproval(
-  entries: LogbookEntry[],
-  _userApprovals: Map<string, 'keep' | 'remove' | 'merge'>
-): LogbookEntry[] {
-  // This would be used with a UI component for user decision-making
-  // For now, return the entries as-is
-  return entries
 }

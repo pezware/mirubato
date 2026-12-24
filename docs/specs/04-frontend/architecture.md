@@ -86,7 +86,7 @@ frontendv2/
 
 ## Code References
 
-- App shell/routing: `frontendv2/src/App.tsx`, `frontendv2/src/routes/scorebook.tsx`
+- App shell/routing: `frontendv2/src/App.tsx`
 - Stores: `frontendv2/src/stores/{authStore,logbookStore,repertoireStore}.ts`
 - WebSocket: `frontendv2/src/services/webSocketSync.ts`
 - API client: `frontendv2/src/api/client.ts`

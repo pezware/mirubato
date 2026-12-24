@@ -81,19 +81,6 @@ function updateDeviceInfo(_deviceId: string): void {
 }
 
 /**
- * Get device information for debugging purposes
- */
-export function getDeviceInfo(): DeviceInfo | null {
-  try {
-    const info = localStorage.getItem(DEVICE_INFO_KEY)
-    return info ? JSON.parse(info) : null
-  } catch (error) {
-    console.warn('[DeviceID] Failed to get device info:', error)
-    return null
-  }
-}
-
-/**
  * Generate content-based idempotency key for API requests
  * Combines device ID, operation, and content hash for uniqueness
  */
@@ -167,27 +154,4 @@ function deepSort<T>(value: T): T {
     return sorted as unknown as T
   }
   return value
-}
-
-/**
- * Reset device ID (useful for testing or privacy concerns)
- */
-export function resetDeviceId(): string {
-  try {
-    localStorage.removeItem(DEVICE_ID_KEY)
-    localStorage.removeItem(DEVICE_INFO_KEY)
-    console.log('[DeviceID] Device ID reset')
-  } catch (error) {
-    console.warn('[DeviceID] Failed to reset device ID:', error)
-  }
-
-  return getOrCreateDeviceId()
-}
-
-/**
- * Check if current device ID is valid
- */
-export function isValidDeviceId(deviceId?: string): boolean {
-  if (!deviceId) return false
-  return deviceId.startsWith('dev_') || deviceId.startsWith('session_')
 }

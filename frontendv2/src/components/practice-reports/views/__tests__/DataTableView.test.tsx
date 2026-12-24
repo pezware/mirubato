@@ -28,11 +28,7 @@ vi.mock('@/services/localEventBus', () => ({
     emit: vi.fn(),
     on: vi.fn(),
     off: vi.fn(),
-    offAll: vi.fn(),
-    hasHandlers: vi.fn(() => false),
-    getHandlerCount: vi.fn(() => 0),
   },
-  resetLocalEventBus: vi.fn(),
 }))
 
 // Mock stores

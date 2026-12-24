@@ -1,17 +1,17 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook } from '@testing-library/react'
-import { usePracticeAnalytics } from '../../../hooks/usePracticeAnalytics'
+import { useEnhancedAnalytics } from '../../../hooks/useEnhancedAnalytics'
 import { LogbookEntry } from '../../../api/logbook'
 
 // Mock the reports cache manager
 vi.mock('../../../utils/reportsCacheManager', () => ({
   reportsCache: {
-    getAnalytics: vi.fn().mockReturnValue(null),
-    setAnalytics: vi.fn(),
+    get: vi.fn().mockReturnValue(null),
+    set: vi.fn(),
   },
 }))
 
-describe('usePracticeAnalytics - Streak Calculation', () => {
+describe('useEnhancedAnalytics - Streak Calculation', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     // Mock the current date to a fixed date for consistent testing
@@ -50,12 +50,9 @@ describe('usePracticeAnalytics - Streak Calculation', () => {
       ]
 
       const { result } = renderHook(() =>
-        usePracticeAnalytics({
+        useEnhancedAnalytics({
           entries,
-          sortBy: 'date',
-          selectedDate: null,
-          selectedPiece: null,
-          selectedComposer: null,
+          filters: [],
           entriesHash: 'test-hash',
         })
       )
@@ -72,12 +69,9 @@ describe('usePracticeAnalytics - Streak Calculation', () => {
       ]
 
       const { result } = renderHook(() =>
-        usePracticeAnalytics({
+        useEnhancedAnalytics({
           entries,
-          sortBy: 'date',
-          selectedDate: null,
-          selectedPiece: null,
-          selectedComposer: null,
+          filters: [],
           entriesHash: 'test-hash',
         })
       )
@@ -96,12 +90,9 @@ describe('usePracticeAnalytics - Streak Calculation', () => {
       ]
 
       const { result } = renderHook(() =>
-        usePracticeAnalytics({
+        useEnhancedAnalytics({
           entries,
-          sortBy: 'date',
-          selectedDate: null,
-          selectedPiece: null,
-          selectedComposer: null,
+          filters: [],
           entriesHash: 'test-hash',
         })
       )
@@ -118,12 +109,9 @@ describe('usePracticeAnalytics - Streak Calculation', () => {
       ]
 
       const { result } = renderHook(() =>
-        usePracticeAnalytics({
+        useEnhancedAnalytics({
           entries,
-          sortBy: 'date',
-          selectedDate: null,
-          selectedPiece: null,
-          selectedComposer: null,
+          filters: [],
           entriesHash: 'test-hash',
         })
       )
@@ -139,12 +127,9 @@ describe('usePracticeAnalytics - Streak Calculation', () => {
       ]
 
       const { result } = renderHook(() =>
-        usePracticeAnalytics({
+        useEnhancedAnalytics({
           entries,
-          sortBy: 'date',
-          selectedDate: null,
-          selectedPiece: null,
-          selectedComposer: null,
+          filters: [],
           entriesHash: 'test-hash',
         })
       )
@@ -158,12 +143,9 @@ describe('usePracticeAnalytics - Streak Calculation', () => {
       const entries: LogbookEntry[] = []
 
       const { result } = renderHook(() =>
-        usePracticeAnalytics({
+        useEnhancedAnalytics({
           entries,
-          sortBy: 'date',
-          selectedDate: null,
-          selectedPiece: null,
-          selectedComposer: null,
+          filters: [],
           entriesHash: 'test-hash',
         })
       )
@@ -177,12 +159,9 @@ describe('usePracticeAnalytics - Streak Calculation', () => {
       ]
 
       const { result } = renderHook(() =>
-        usePracticeAnalytics({
+        useEnhancedAnalytics({
           entries,
-          sortBy: 'date',
-          selectedDate: null,
-          selectedPiece: null,
-          selectedComposer: null,
+          filters: [],
           entriesHash: 'test-hash',
         })
       )
@@ -196,12 +175,9 @@ describe('usePracticeAnalytics - Streak Calculation', () => {
       ]
 
       const { result } = renderHook(() =>
-        usePracticeAnalytics({
+        useEnhancedAnalytics({
           entries,
-          sortBy: 'date',
-          selectedDate: null,
-          selectedPiece: null,
-          selectedComposer: null,
+          filters: [],
           entriesHash: 'test-hash',
         })
       )
@@ -217,12 +193,9 @@ describe('usePracticeAnalytics - Streak Calculation', () => {
       ]
 
       const { result } = renderHook(() =>
-        usePracticeAnalytics({
+        useEnhancedAnalytics({
           entries,
-          sortBy: 'date',
-          selectedDate: null,
-          selectedPiece: null,
-          selectedComposer: null,
+          filters: [],
           entriesHash: 'test-hash',
         })
       )
@@ -244,12 +217,9 @@ describe('usePracticeAnalytics - Streak Calculation', () => {
       ]
 
       const { result } = renderHook(() =>
-        usePracticeAnalytics({
+        useEnhancedAnalytics({
           entries,
-          sortBy: 'date',
-          selectedDate: null,
-          selectedPiece: null,
-          selectedComposer: null,
+          filters: [],
           entriesHash: 'test-hash',
         })
       )
@@ -270,12 +240,9 @@ describe('usePracticeAnalytics - Streak Calculation', () => {
       ]
 
       const { result } = renderHook(() =>
-        usePracticeAnalytics({
+        useEnhancedAnalytics({
           entries,
-          sortBy: 'date',
-          selectedDate: null,
-          selectedPiece: null,
-          selectedComposer: null,
+          filters: [],
           entriesHash: 'test-hash',
         })
       )

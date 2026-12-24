@@ -20,20 +20,11 @@ export type {
 export {
   formatDuration,
   formatDurationLong,
-  formatDate,
   formatTime,
   formatDateTime,
-  formatDateForInput,
   formatDateSeparator,
-  formatFullDate,
-  getDayOfWeek,
-  getMonthYear,
-  formatMonthGroup,
   formatRelativeTime,
   capitalizeTimeString,
-  checkIsToday,
-  checkIsYesterday,
-  formatTimeOnly,
   getDateLocale,
   // Timer utilities (for raw seconds)
   formatTimerDisplay,
@@ -124,12 +115,6 @@ export type {
 export { default as ProgressiveImage } from './components/ProgressiveImage'
 export type { ProgressiveImageProps } from './components/ProgressiveImage'
 
-export { RadioGroup, Radio } from './components/RadioGroup'
-export type { RadioGroupProps, RadioProps } from './components/RadioGroup'
-
-export { ResizableSplitView } from './components/ResizableSplitView'
-export type { ResizableSplitViewProps } from './components/ResizableSplitView'
-
 export { SegmentedControl } from './components/SegmentedControl'
 export type {
   SegmentOption,
@@ -148,9 +133,6 @@ export type { Tab, TabsProps } from './components/Tabs'
 
 export { default as Tag } from './components/Tag'
 export type { TagProps } from './components/Tag'
-
-export { default as TimelineNav } from './components/TimelineNav'
-export type { TimelineLevel, TimelineNavProps } from './components/TimelineNav'
 
 // TimePicker is an alias for ClockTimePicker (for backward compatibility)
 export { default as TimePicker } from './components/ClockTimePicker'
