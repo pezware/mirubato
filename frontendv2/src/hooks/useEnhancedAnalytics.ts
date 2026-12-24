@@ -12,6 +12,7 @@ import {
 } from '../types/reporting'
 import { reportsCache } from '../utils/reportsCacheManager'
 import { toTitleCase } from '../utils/textFormatting'
+import { isPracticeEntry } from '../utils/practiceEntries'
 import { format } from 'date-fns'
 
 interface UseEnhancedAnalyticsProps {
@@ -40,32 +41,35 @@ export function useEnhancedAnalytics({
     // Apply filters to entries
     const filteredEntries = applyFilters(entries, filters)
 
+    // Status changes stay in filteredEntries for display, but never count
+    const practiceEntries = filteredEntries.filter(isPracticeEntry)
+
     // Calculate base analytics
-    const baseAnalytics = calculateBaseAnalytics(filteredEntries)
+    const baseAnalytics = calculateBaseAnalytics(practiceEntries)
 
     // Apply grouping if specified
     const groupedData = groupBy?.length
-      ? applyGrouping(filteredEntries, groupBy)
+      ? applyGrouping(practiceEntries, groupBy)
       : undefined
 
     // Calculate time series data
-    const timeSeriesData = calculateTimeSeriesData(filteredEntries)
+    const timeSeriesData = calculateTimeSeriesData(practiceEntries)
 
     // Calculate distribution data
-    const distributionData = calculateDistributionData(filteredEntries)
+    const distributionData = calculateDistributionData(practiceEntries)
 
     // Calculate comparative data
-    const comparativeData = calculateComparativeData(filteredEntries)
+    const comparativeData = calculateComparativeData(practiceEntries)
 
     // Calculate summary stats
     const summaryStats = {
       averageDuration:
-        filteredEntries.length > 0
-          ? filteredEntries.reduce((sum, e) => sum + e.duration, 0) /
-            filteredEntries.length
+        practiceEntries.length > 0
+          ? practiceEntries.reduce((sum, e) => sum + e.duration, 0) /
+            practiceEntries.length
           : 0,
-      practiceFrequency: calculatePracticeFrequency(filteredEntries),
-      consistencyScore: calculateConsistencyScore(filteredEntries),
+      practiceFrequency: calculatePracticeFrequency(practiceEntries),
+      consistencyScore: calculateConsistencyScore(practiceEntries),
     }
 
     const result: EnhancedAnalyticsData = {
@@ -456,7 +460,7 @@ function calculateAggregates(entries: LogbookEntry[]) {
   }
 }
 
-// Calculate base analytics (similar to original usePracticeAnalytics)
+// Calculate base analytics
 function calculateBaseAnalytics(entries: LogbookEntry[]) {
   const now = new Date()
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -587,7 +591,7 @@ export function calculateTimeSeriesDataByPeriod(
 
   const groupedData = new Map<string, number>()
 
-  entries.forEach(entry => {
+  entries.filter(isPracticeEntry).forEach(entry => {
     let key: string
     const date = new Date(entry.timestamp)
 
@@ -662,7 +666,7 @@ export function calculateTimeSeriesData(
 ): TimeSeriesData[] {
   const dailyData = new Map<string, number>()
 
-  entries.forEach(entry => {
+  entries.filter(isPracticeEntry).forEach(entry => {
     // Use format to get local date string instead of UTC
     const date = format(new Date(entry.timestamp), 'yyyy-MM-dd')
     dailyData.set(date, (dailyData.get(date) || 0) + entry.duration)
@@ -817,128 +821,4 @@ function calculateComparativeData(filteredEntries: LogbookEntry[]): {
       },
     ],
   }
-}
-
-// Helper functions for period presets
-export function createPeriodFilter(
-  period: 'week' | 'month' | 'year'
-): Omit<FilterCriteria, 'id'> {
-  const endDate = new Date()
-  const startDate = new Date()
-
-  switch (period) {
-    case 'week':
-      startDate.setDate(endDate.getDate() - 7)
-      break
-    case 'month':
-      startDate.setDate(endDate.getDate() - 30)
-      break
-    case 'year':
-      startDate.setDate(endDate.getDate() - 365)
-      break
-  }
-
-  return {
-    field: 'date',
-    operator: 'between',
-    value: { start: startDate, end: endDate },
-    logic: 'AND',
-  }
-}
-
-export function calculatePeriodComparative(
-  entries: LogbookEntry[],
-  period: 'week' | 'month' | 'year'
-): ComparativeData[] {
-  const now = new Date()
-  let currentStart: Date,
-    previousStart: Date,
-    currentEnd: Date,
-    previousEnd: Date
-
-  switch (period) {
-    case 'week':
-      currentEnd = new Date(now)
-      currentStart = new Date(now)
-      currentStart.setDate(now.getDate() - 7)
-      previousEnd = new Date(currentStart)
-      previousStart = new Date(currentStart)
-      previousStart.setDate(currentStart.getDate() - 7)
-      break
-    case 'month':
-      currentEnd = new Date(now)
-      currentStart = new Date(now)
-      currentStart.setDate(now.getDate() - 30)
-      previousEnd = new Date(currentStart)
-      previousStart = new Date(currentStart)
-      previousStart.setDate(currentStart.getDate() - 30)
-      break
-    case 'year':
-      currentEnd = new Date(now)
-      currentStart = new Date(now)
-      currentStart.setDate(now.getDate() - 365)
-      previousEnd = new Date(currentStart)
-      previousStart = new Date(currentStart)
-      previousStart.setDate(currentStart.getDate() - 365)
-      break
-  }
-
-  // Filter entries for current and previous periods
-  const currentEntries = entries.filter(e => {
-    const date = new Date(e.timestamp)
-    return date >= currentStart && date <= currentEnd
-  })
-
-  const previousEntries = entries.filter(e => {
-    const date = new Date(e.timestamp)
-    return date >= previousStart && date <= previousEnd
-  })
-
-  const currentTotal = currentEntries.reduce((sum, e) => sum + e.duration, 0)
-  const previousTotal = previousEntries.reduce((sum, e) => sum + e.duration, 0)
-  const change = currentTotal - previousTotal
-  const changePercent = previousTotal > 0 ? (change / previousTotal) * 100 : 0
-
-  return [
-    {
-      category: `${period.charAt(0).toUpperCase() + period.slice(1)} Practice Time`,
-      current: currentTotal,
-      previous: previousTotal,
-      change,
-      changePercent,
-    },
-  ]
-}
-
-export function calculatePeriodGroupedData(
-  entries: LogbookEntry[],
-  period: 'week' | 'month' | 'year'
-): GroupedData[] {
-  // Apply period filter - add temporary ID for internal use
-  const periodFilter = {
-    ...createPeriodFilter(period),
-    id: `temp-${period}-filter`,
-  }
-  const filteredEntries = applyFilters(entries, [periodFilter])
-
-  // Group by the appropriate time unit for the period
-  let groupingField: GroupingConfig['field']
-  switch (period) {
-    case 'week':
-      groupingField = 'date:day'
-      break
-    case 'month':
-      groupingField = 'date:week'
-      break
-    case 'year':
-      groupingField = 'date:month'
-      break
-  }
-
-  const grouping: GroupingConfig = {
-    field: groupingField,
-    order: 'desc',
-  }
-
-  return applyGrouping(filteredEntries, [grouping])
 }

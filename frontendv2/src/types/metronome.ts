@@ -14,20 +14,3 @@ export interface MetronomePattern {
     triangle: boolean[]
   }
 }
-
-export interface MetronomeCategory {
-  name: string
-  description: string
-}
-
-export interface MetronomeSoundLayer {
-  name: string
-  description: string
-  color: string
-}
-
-export interface MetronomeData {
-  patterns: MetronomePattern[]
-  categories: Record<string, MetronomeCategory>
-  soundLayers: Record<string, MetronomeSoundLayer>
-}

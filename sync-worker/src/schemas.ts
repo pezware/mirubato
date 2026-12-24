@@ -585,4 +585,3 @@ export type LogbookEntry = z.infer<typeof LogbookEntrySchema>
 export type RepertoireItem = z.infer<typeof RepertoireItemSchema>
 export type PracticePlan = z.infer<typeof PracticePlanSchema>
 export type PlanOccurrence = z.infer<typeof PlanOccurrenceSchema>
-export type Piece = z.infer<typeof PieceSchema>

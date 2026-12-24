@@ -309,7 +309,6 @@ packages/ui/                    # @mirubato/ui - Shared reusable components
 
 frontendv2/src/components/ui/   # App-specific components
 ├── index.ts                    # Re-exports @mirubato/ui + local components
-├── EntryDetailPanel.tsx        # Has logbook business logic
 ├── CompactEntryRow.tsx         # Has logbook business logic
 ├── ToastProvider.tsx           # Has toast state management
 ├── ProtectedButton.tsx         # Has click protection hook
@@ -340,12 +339,12 @@ import Button from '@/components/ui/Button'  // File doesn't exist!
 
 ### Component Ownership Rules
 
-| Location         | Contains                | Business Logic | Example                           |
-| ---------------- | ----------------------- | -------------- | --------------------------------- |
-| `@mirubato/ui`   | Pure UI components      | ❌ None        | Button, Card, Modal, Typography   |
-| `@mirubato/ui`   | Generic hooks           | ❌ None        | useModal, useFormValidation       |
-| `@mirubato/ui`   | Formatting utilities    | ❌ None        | formatDuration, cn                |
-| `frontendv2/ui/` | App-specific components | ✅ Yes         | EntryDetailPanel, ProtectedButton |
+| Location         | Contains                | Business Logic | Example                          |
+| ---------------- | ----------------------- | -------------- | -------------------------------- |
+| `@mirubato/ui`   | Pure UI components      | ❌ None        | Button, Card, Modal, Typography  |
+| `@mirubato/ui`   | Generic hooks           | ❌ None        | useModal, useFormValidation      |
+| `@mirubato/ui`   | Formatting utilities    | ❌ None        | formatDuration, cn               |
+| `frontendv2/ui/` | App-specific components | ✅ Yes         | CompactEntryRow, ProtectedButton |
 
 **When creating new code, add to `@mirubato/ui` if:**
 
@@ -375,7 +374,6 @@ import Button from '@/components/ui/Button'  // File doesn't exist!
 | MusicTitle, MusicComposer     | @mirubato/ui | -                                       | Music content typography |
 | Autocomplete                  | @mirubato/ui | -                                       | Search with suggestions  |
 | ProtectedButton               | frontendv2   | -                                       | Prevents double-clicks   |
-| EntryDetailPanel              | frontendv2   | -                                       | Logbook entry details    |
 | CompactEntryRow               | frontendv2   | -                                       | Compact entry display    |
 
 ### Shared Hooks & Utilities

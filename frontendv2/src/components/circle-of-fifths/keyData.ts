@@ -1012,10 +1012,6 @@ export const getKeyData = (keyId: string): KeyInfo => {
   return keysData[keyId] || keysData['C'] // Default to C if key not found
 }
 
-export const getAllKeys = (): KeyInfo[] => {
-  return keyOrder.map(key => getKeyData(key))
-}
-
 export const getKeyOrder = (): string[] => {
   return keyOrder
 }

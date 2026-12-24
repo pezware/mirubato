@@ -284,22 +284,6 @@ IMPORTANT: Respond with valid JSON only. No markdown, no additional text, just t
   }
 
   /**
-   * Get available models for a specific use case
-   */
-  getAvailableModels(useCase: 'generation' | 'embedding' | 'classification') {
-    switch (useCase) {
-      case 'generation':
-        return Object.values(CLOUDFLARE_AI_MODELS.TEXT_GENERATION)
-      case 'embedding':
-        return Object.values(CLOUDFLARE_AI_MODELS.EMBEDDINGS)
-      case 'classification':
-        return Object.values(CLOUDFLARE_AI_MODELS.CLASSIFICATION)
-      default:
-        return []
-    }
-  }
-
-  /**
    * Estimate token count (rough approximation)
    */
   private estimateTokens(text: string): number {

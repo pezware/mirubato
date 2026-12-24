@@ -5,6 +5,7 @@ import { LogbookEntry } from '@/api/logbook'
 import { CompactEntryRow, DateSeparator, PeriodSelector } from '@/components/ui'
 import type { PeriodLevel, PeriodSelectorLabels } from '@/components/ui'
 import { formatDuration, formatDateSeparator } from '@/utils/dateUtils'
+import { isPracticeEntry } from '@/utils/practiceEntries'
 
 // Using PeriodLevel from PeriodSelector component
 
@@ -157,7 +158,9 @@ export function PracticeLogsList({
 
       const group = groups.get(dateKey)!
       group.entries.push(entry)
-      group.totalDuration += entry.duration
+      if (isPracticeEntry(entry)) {
+        group.totalDuration += entry.duration
+      }
     })
 
     return Array.from(groups.values())
@@ -165,14 +168,15 @@ export function PracticeLogsList({
 
   // Stats for display including unique pieces
   const stats = useMemo(() => {
-    const totalDuration = filteredEntries.reduce(
+    const practiceEntries = filteredEntries.filter(isPracticeEntry)
+    const totalDuration = practiceEntries.reduce(
       (sum, entry) => sum + entry.duration,
       0
     )
 
     // Count unique pieces
     const uniquePieceTitles = new Set<string>()
-    filteredEntries.forEach(entry => {
+    practiceEntries.forEach(entry => {
       entry.pieces.forEach(piece => {
         if (piece.title) {
           uniquePieceTitles.add(piece.title.toLowerCase().trim())
@@ -181,7 +185,7 @@ export function PracticeLogsList({
     })
 
     return {
-      entries: filteredEntries.length,
+      entries: practiceEntries.length,
       totalDuration,
       uniquePieces: uniquePieceTitles.size,
     }

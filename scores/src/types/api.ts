@@ -124,13 +124,6 @@ export interface PaginatedResponse<T> {
   hasMore: boolean
 }
 
-export interface UploadResponse {
-  scoreId: string
-  versionId: string
-  r2Key: string
-  processingStatus: 'pending' | 'processing' | 'completed'
-}
-
 export interface ImportResponse {
   scoreId: string
   status: 'imported' | 'processing' | 'failed'
@@ -144,10 +137,3 @@ export type ScoreSearchInput = z.infer<typeof ScoreSearchSchema>
 export type RenderOptionsInput = z.infer<typeof RenderOptionsSchema>
 export type ImportFromIMSLPInput = z.infer<typeof ImportFromIMSLPSchema>
 export type CreateCollectionInput = z.infer<typeof CreateCollectionSchema>
-
-// Error types
-export interface ApiError {
-  code: string
-  message: string
-  details?: Record<string, unknown>
-}

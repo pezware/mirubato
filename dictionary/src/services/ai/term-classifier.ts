@@ -199,26 +199,4 @@ Only return the JSON, no additional text.`
     // Default to general if no patterns match
     return 'general'
   }
-
-  /**
-   * Batch classify multiple terms (for efficiency)
-   */
-  async classifyTerms(terms: string[]): Promise<Record<string, TermType>> {
-    const results: Record<string, TermType> = {}
-
-    // Process in batches to avoid overwhelming the AI
-    const batchSize = 5
-    for (let i = 0; i < terms.length; i += batchSize) {
-      const batch = terms.slice(i, i + batchSize)
-      const classifications = await Promise.all(
-        batch.map(term => this.classifyTerm(term))
-      )
-
-      batch.forEach((term, index) => {
-        results[term] = classifications[index]
-      })
-    }
-
-    return results
-  }
 }

@@ -25,6 +25,7 @@ import {
 import { formatDuration, formatDurationLong } from '../utils/dateUtils'
 import { getCanonicalComposerName } from '../utils/composerCanonicalizer'
 import { generateNormalizedScoreId } from '../utils/scoreIdNormalizer'
+import { isPracticeEntry } from '@/utils/practiceEntries'
 
 export interface ShareCardPiece {
   title: string
@@ -233,7 +234,9 @@ export function useShareCard(): UseShareCardReturn {
     const events: ShareCardEvent[] = []
 
     periodEntries.forEach(entry => {
-      periodTotalMinutes += entry.duration || 0
+      if (isPracticeEntry(entry)) {
+        periodTotalMinutes += entry.duration || 0
+      }
 
       // Collect notes from entries
       if (entry.notes && entry.notes.trim()) {

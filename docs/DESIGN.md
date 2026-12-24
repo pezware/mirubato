@@ -52,7 +52,6 @@ Mirubato uses a two-layer UI component architecture for maximum reusability:
 └── Utilities: cn(), formatDuration(), formatTimerDisplay(), formatTimerCompact()
 
 frontendv2/src/components/ui/   # App-specific components with business logic
-├── EntryDetailPanel           # Logbook entry details (uses stores)
 ├── CompactEntryRow            # Compact entry display (uses stores)
 ├── ToastProvider              # Toast state management
 ├── ProtectedButton            # Click protection with hooks

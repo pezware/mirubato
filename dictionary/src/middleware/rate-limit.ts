@@ -9,8 +9,6 @@ import type { MiddlewareHandler } from 'hono'
 import {
   rateLimit as baseRateLimit,
   tieredRateLimit as baseTieredRateLimit,
-  slidingWindowRateLimit as baseSlidingWindowRateLimit,
-  progressiveRateLimit as baseProgressiveRateLimit,
   type RateLimitOptions,
   type RateLimitEnv,
 } from '@mirubato/workers-utils'
@@ -30,20 +28,4 @@ export function tieredRateLimit(
   options: Parameters<typeof baseTieredRateLimit>[0]
 ): MiddlewareHandler<AppEnv> {
   return baseTieredRateLimit(options) as unknown as MiddlewareHandler<AppEnv>
-}
-
-export function slidingWindowRateLimit(
-  options: Parameters<typeof baseSlidingWindowRateLimit>[0]
-): MiddlewareHandler<AppEnv> {
-  return baseSlidingWindowRateLimit(
-    options
-  ) as unknown as MiddlewareHandler<AppEnv>
-}
-
-export function progressiveRateLimit(
-  options: Parameters<typeof baseProgressiveRateLimit>[0]
-): MiddlewareHandler<AppEnv> {
-  return baseProgressiveRateLimit(
-    options
-  ) as unknown as MiddlewareHandler<AppEnv>
 }

@@ -127,34 +127,4 @@ export class ProgressiveImageLoader {
       throw error
     }
   }
-
-  /**
-   * Preload multiple images in parallel
-   */
-  async preloadBatch(
-    urls: string[],
-    options?: { generateLQIP?: boolean }
-  ): Promise<void> {
-    await Promise.all(
-      urls.map(url =>
-        this.load(url, options).catch(err =>
-          console.warn(`Failed to preload ${url}:`, err)
-        )
-      )
-    )
-  }
-
-  /**
-   * Clear the cache
-   */
-  clearCache(): void {
-    this.cache.clear()
-  }
-
-  /**
-   * Get cache size
-   */
-  getCacheSize(): number {
-    return this.cache.size
-  }
 }

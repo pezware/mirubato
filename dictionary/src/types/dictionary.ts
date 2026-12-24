@@ -16,20 +16,6 @@ export type TermType =
   | 'notation'
   | 'general'
 
-export type CheckType =
-  | 'ai_validation'
-  | 'human_review'
-  | 'enhancement'
-  | 'user_feedback'
-
-export type RelationshipType =
-  | 'synonym'
-  | 'antonym'
-  | 'see_also'
-  | 'broader'
-  | 'narrower'
-  | 'related'
-
 export type SearchSource =
   | 'web'
   | 'api'
@@ -306,33 +292,6 @@ export interface SearchFilters {
   language?: string
 }
 
-export interface BatchQueryRequest {
-  terms: string[]
-  options?: BatchQueryOptions
-}
-
-export interface BatchQueryOptions {
-  force_refresh?: boolean
-  include_low_quality?: boolean
-  min_quality_score?: number
-  include_related?: boolean
-  max_related?: number
-}
-
-export interface EnhancementRequest {
-  mode: 'batch' | 'single'
-  term?: string // For single mode
-  criteria?: EnhancementCriteria // For batch mode
-}
-
-export interface EnhancementCriteria {
-  min_age_days?: number
-  max_quality_score?: number
-  min_search_frequency?: number
-  limit?: number
-  priority?: 'quality' | 'popularity' | 'age'
-}
-
 // Analytics types
 export interface SearchAnalytics {
   id: string
@@ -358,18 +317,6 @@ export interface UserFeedback {
   feedback_text?: string
   feedback_type?: FeedbackType
   created_at: string
-}
-
-export interface QualityCheckpoint {
-  id: string
-  entry_id: string
-  check_type: CheckType
-  score_before: number
-  score_after: number
-  improvements?: string[]
-  model_used: string
-  checked_at: string
-  checked_by?: string // User ID for human reviews
 }
 
 // Search result with language awareness
@@ -400,34 +347,4 @@ export interface SeedQueueEntry {
   completed_at?: string
   error_message?: string
   created_at: string
-}
-
-// Bulk import request/response types
-export interface BulkImportRequest {
-  terms: string // Newline-separated list of terms
-  priority?: number // 1-10, default 5
-  languages?: SupportedLanguage[] // Languages to generate, default all
-  type?: TermType // Optional term type for all terms
-}
-
-export interface BulkImportResponse {
-  success: boolean
-  summary: {
-    total_submitted: number
-    successfully_queued: number
-    skipped_duplicates: number
-    errors: number
-  }
-  details: {
-    queued: string[] // Terms successfully added to queue
-    duplicates: Array<{
-      term: string
-      reason: string // e.g., "Already exists in dictionary", "Already in queue"
-    }>
-    errors: Array<{
-      term: string
-      error: string
-    }>
-  }
-  message?: string
 }

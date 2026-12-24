@@ -1,6 +1,7 @@
 {
   "name": "mirubato",
   "private": true,
+  "packageManager": "pnpm@10.34.9",
   "version": "1.8.0",
   "type": "module",
   "workspaces": [
@@ -50,44 +51,5 @@
     "@types/uuid": "^10.0.0",
     "async-mutex": "0.5.0",
     "uuid": "^14.0.0"
-  },
-  "pnpm": {
-    "supportedArchitectures": {
-      "os": [
-        "darwin",
-        "linux"
-      ],
-      "cpu": [
-        "x64",
-        "arm64"
-      ]
-    },
-    "overrides": {
-      "glob": "^14.0.6",
-      "esbuild@0.18.20": "^0.25.0",
-      "esbuild": ">=0.28.1",
-      "js-yaml": "^4.3.1",
-      "@isaacs/brace-expansion": ">=5.0.1",
-      "undici": "^7.30.1",
-      "ajv@6": "6.14.0",
-      "ajv@8": "8.18.0",
-      "rollup": ">=4.59.0",
-      "minimatch": "^11.0.8",
-      "follow-redirects": ">=1.16.2",
-      "fast-uri": "^3.1.9",
-      "form-data": ">=4.0.6",
-      "brace-expansion": "^5.0.12",
-      "flatted": "^3.4.2",
-      "ws": "^8.23.0",
-      "sharp": "^0.35.5",
-      "browserslist": "^4.28.7",
-      "@babel/core": "^7.29.6",
-      "postcss-selector-parser": "^6.1.6",
-      "@humanfs/node": "^0.16.8",
-      "cross-spawn": "^7.1.1",
-      "semver@6": "^6.3.2",
-      "semver@7": "^7.8.6",
-      "parse5": "^8.1.1"
-    }
   }
 }

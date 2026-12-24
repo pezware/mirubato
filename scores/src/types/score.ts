@@ -7,9 +7,6 @@ export type StylePeriod =
   | 'modern'
   | 'contemporary'
 export type ScoreSource = 'imslp' | 'upload' | 'generated' | 'manual'
-export type ScoreFormat = 'pdf' | 'musicxml' | 'vexflow' | 'image' | 'abc'
-export type ProcessingStatus = 'pending' | 'processing' | 'completed' | 'failed'
-
 export interface Score {
   id: string
   title: string
@@ -46,19 +43,6 @@ export interface ScoreMetadata {
   language?: string // For vocal music
   instrumentation?: string[] // Detailed instrumentation
   technicalNotes?: string
-}
-
-export interface ScoreVersion {
-  id: string
-  scoreId: string
-  format: ScoreFormat
-  r2Key: string
-  fileSizeBytes?: number
-  pageCount?: number
-  resolution?: string // For images
-  processingStatus: ProcessingStatus
-  processingError?: string
-  createdAt: Date
 }
 
 export interface Collection {

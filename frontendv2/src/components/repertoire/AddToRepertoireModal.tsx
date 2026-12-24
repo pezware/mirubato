@@ -19,6 +19,7 @@ import { RepertoireStatus } from '@/api/repertoire'
 import { generateNormalizedScoreId } from '@/utils/scoreIdNormalizer'
 import { toTitleCase } from '@/utils/textFormatting'
 import { Search, Music, Plus, Clock, PlusCircle } from 'lucide-react'
+import { isPracticeEntry } from '@/utils/practiceEntries'
 
 interface AddToRepertoireModalProps {
   isOpen: boolean
@@ -85,7 +86,7 @@ export function AddToRepertoireModal({
       }
     >()
 
-    entries.forEach(entry => {
+    entries.filter(isPracticeEntry).forEach(entry => {
       entry.pieces.forEach(piece => {
         const key = generateNormalizedScoreId(
           piece.title,

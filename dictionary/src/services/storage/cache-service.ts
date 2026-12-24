@@ -142,24 +142,6 @@ export class CacheService {
   }
 
   /**
-   * Cache export data
-   */
-  async cacheExport(exportId: string, data: unknown): Promise<void> {
-    const key = this.getExportKey(exportId)
-    await this.kv.put(key, JSON.stringify(data), {
-      expirationTtl: 3600 * 24, // 24 hours for exports
-    })
-  }
-
-  /**
-   * Get cached export
-   */
-  async getCachedExport(exportId: string): Promise<unknown> {
-    const key = this.getExportKey(exportId)
-    return await this.kv.get(key, 'json')
-  }
-
-  /**
    * Invalidate cache for a term
    */
   async invalidateTerm(term: string, lang?: string): Promise<void> {
@@ -198,40 +180,6 @@ export class CacheService {
   }
 
   /**
-   * Warm cache with popular terms
-   */
-  async warmCache(entries: DictionaryEntry[]): Promise<void> {
-    const promises = entries.map(entry =>
-      this.cacheTerm(entry.normalized_term, entry)
-    )
-    await Promise.all(promises)
-  }
-
-  /**
-   * Get cache statistics
-   */
-  async getCacheStats(): Promise<{
-    terms: number
-    searches: number
-    embeddings: number
-    exports: number
-  }> {
-    const [terms, searches, embeddings, exports] = await Promise.all([
-      this.kv.list({ prefix: 'term:', limit: 1000 }),
-      this.kv.list({ prefix: 'search:', limit: 1000 }),
-      this.kv.list({ prefix: 'embedding:', limit: 1000 }),
-      this.kv.list({ prefix: 'export:', limit: 1000 }),
-    ])
-
-    return {
-      terms: terms.keys.length,
-      searches: searches.keys.length,
-      embeddings: embeddings.keys.length,
-      exports: exports.keys.length,
-    }
-  }
-
-  /**
    * Generate cache keys
    */
   private getTermKey(term: string, lang: string): string {
@@ -252,9 +200,5 @@ export class CacheService {
 
   private getEmbeddingKey(term: string): string {
     return `embedding:${term.toLowerCase().trim()}`
-  }
-
-  private getExportKey(exportId: string): string {
-    return `export:${exportId}`
   }
 }

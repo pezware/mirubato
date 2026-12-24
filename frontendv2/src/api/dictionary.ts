@@ -9,15 +9,11 @@ import { z } from 'zod'
 import {
   DictionaryEntry,
   SearchResult,
-  BatchQueryResponse,
   Feedback,
-  EnhancementJob,
   SearchOptions,
   MultiLanguageTermResponse,
   DictionaryEntrySchema,
   SearchResultSchema,
-  BatchQueryResponseSchema,
-  EnhancementJobSchema,
   FeedbackSchema,
   MultiLanguageTermResponseSchema,
 } from '@/types/dictionary'
@@ -82,7 +78,6 @@ class DictionaryCircuitBreaker {
 export class DictionaryAPIClient {
   private client: AxiosInstance
   private searchRateLimiter = createRateLimiter('dictionary_search', 10, 60000) // 10 searches per minute
-  private batchRateLimiter = createRateLimiter('dictionary_batch', 5, 60000) // 5 batch queries per minute
   private circuitBreaker = new DictionaryCircuitBreaker()
 
   constructor(baseURL: string = '/api/v1') {
@@ -552,38 +547,6 @@ export class DictionaryAPIClient {
   }
 
   /**
-   * Get term by ID
-   */
-  async getTermById(id: string): Promise<DictionaryEntry> {
-    return this.circuitBreaker.execute(async () => {
-      try {
-        const response = await this.client.get(`/terms/id/${id}`)
-
-        if (!isValidApiResponse(response.data)) {
-          throw new Error('Invalid response from server')
-        }
-
-        // Dictionary API returns data in a different format
-        let entryData = response.data
-        if (response.data.success && response.data.data?.entry) {
-          entryData = response.data.data.entry
-        } else if (response.data.data?.entry) {
-          entryData = response.data.data.entry
-        } else if (response.data.data) {
-          entryData = response.data.data
-        }
-
-        return DictionaryEntrySchema.parse(entryData)
-      } catch (error) {
-        if (error instanceof AxiosError) {
-          throw new Error(error.response?.data?.error || 'Failed to get term')
-        }
-        throw error
-      }
-    })
-  }
-
-  /**
    * Get search suggestions for autocomplete
    */
   async getSuggestions(partial: string): Promise<string[]> {
@@ -644,13 +607,6 @@ export class DictionaryAPIClient {
   }
 
   /**
-   * Get circuit breaker state for debugging
-   */
-  getServiceState(): string {
-    return this.circuitBreaker.getState()
-  }
-
-  /**
    * Get popular search terms
    */
   async getPopularTerms(limit = 10): Promise<string[]> {
@@ -690,49 +646,6 @@ export class DictionaryAPIClient {
   }
 
   /**
-   * Get related terms
-   */
-  async getRelatedTerms(term: string): Promise<string[]> {
-    const safeTerm = this.validateAndSanitize(term)
-
-    try {
-      const response = await this.client.get(
-        `/search/related?term=${encodeURIComponent(safeTerm)}`
-      )
-
-      // Dictionary API returns different format, so skip isValidApiResponse check
-      // and handle the specific response format
-
-      // Handle the response based on its structure
-      if (response.data.success && response.data.data) {
-        // Dictionary API returns {success: true, data: {related: []}} or similar
-        if (Array.isArray(response.data.data)) {
-          return z.array(z.string()).parse(response.data.data)
-        }
-        // It might have a nested array
-        if (response.data.data.related !== undefined) {
-          return z.array(z.string()).parse(response.data.data.related)
-        }
-        if (response.data.data.terms !== undefined) {
-          return z.array(z.string()).parse(response.data.data.terms)
-        }
-      } else if (response.data.status === 'success' && response.data.data) {
-        // Alternative response format
-        return z.array(z.string()).parse(response.data.data)
-      } else if (Array.isArray(response.data)) {
-        // Response is direct array
-        return z.array(z.string()).parse(response.data)
-      }
-
-      // If no valid format found, return empty array
-      return []
-    } catch (error) {
-      console.error('Failed to get related terms:', error)
-      return []
-    }
-  }
-
-  /**
    * Submit feedback for a term
    */
   async submitFeedback(termId: string, feedback: Feedback): Promise<void> {
@@ -760,189 +673,6 @@ export class DictionaryAPIClient {
       }
       throw error
     }
-  }
-
-  /**
-   * Report an issue with a term
-   */
-  async reportIssue(termId: string, issue: string): Promise<void> {
-    const sanitizedIssue = sanitizeSearchInput(issue)
-
-    try {
-      const response = await this.client.post(`/terms/${termId}/report`, {
-        issue: sanitizedIssue,
-      })
-
-      if (!isValidApiResponse(response.data)) {
-        throw new Error('Invalid response from server')
-      }
-
-      if (response.data.status === 'error') {
-        throw new Error(response.data.error)
-      }
-    } catch (error) {
-      if (error instanceof AxiosError) {
-        throw new Error(error.response?.data?.error || 'Failed to report issue')
-      }
-      throw error
-    }
-  }
-
-  /**
-   * Batch query multiple terms
-   */
-  async batchQuery(
-    terms: string[],
-    options?: {
-      force_refresh?: boolean
-      include_low_quality?: boolean
-      min_quality_score?: number
-      lang?: string
-    }
-  ): Promise<BatchQueryResponse> {
-    // Check rate limit
-    if (!this.batchRateLimiter.check()) {
-      const timeUntilReset = this.batchRateLimiter.timeUntilReset()
-      throw new Error(
-        `Too many batch queries. Please wait ${Math.ceil(timeUntilReset / 1000)} seconds.`
-      )
-    }
-
-    // Validate and sanitize all terms
-    const safeTerms = terms.map(term => this.validateAndSanitize(term))
-
-    // Limit batch size to prevent abuse
-    if (safeTerms.length > 50) {
-      throw new Error('Batch query limited to 50 terms')
-    }
-
-    try {
-      const response = await this.client.post('/batch/query', {
-        terms: safeTerms,
-        lang: options?.lang,
-        ...options,
-      })
-
-      if (!isValidApiResponse(response.data)) {
-        throw new Error('Invalid response from server')
-      }
-
-      // Dictionary API returns data in a different format
-      let batchData = response.data
-      if (response.data.success && response.data.data) {
-        batchData = response.data.data
-      } else if (response.data.data) {
-        batchData = response.data.data
-      }
-
-      return BatchQueryResponseSchema.parse(batchData)
-    } catch (error) {
-      if (error instanceof AxiosError) {
-        throw new Error(
-          error.response?.data?.error || 'Failed to batch query terms'
-        )
-      }
-      throw error
-    }
-  }
-
-  /**
-   * Trigger quality enhancement (admin only)
-   */
-  async triggerEnhancement(
-    mode: 'single' | 'batch',
-    options: {
-      term?: string
-      min_age_days?: number
-      max_quality_score?: number
-      limit?: number
-    }
-  ): Promise<EnhancementJob> {
-    try {
-      const payload: {
-        mode: string
-        term?: string
-        criteria?: {
-          min_age_days?: number
-          max_quality_score?: number
-          limit?: number
-        }
-      } = { mode }
-
-      if (mode === 'single' && options.term) {
-        payload.term = this.validateAndSanitize(options.term)
-      } else if (mode === 'batch') {
-        payload.criteria = {
-          min_age_days: options.min_age_days,
-          max_quality_score: options.max_quality_score,
-          limit: options.limit,
-        }
-      }
-
-      const response = await this.client.post('/enhance', payload)
-
-      if (!isValidApiResponse(response.data)) {
-        throw new Error('Invalid response from server')
-      }
-
-      // Dictionary API returns data in a different format
-      let jobData = response.data
-      if (response.data.success && response.data.data) {
-        jobData = response.data.data
-      } else if (response.data.data) {
-        jobData = response.data.data
-      }
-
-      return EnhancementJobSchema.parse(jobData)
-    } catch (error) {
-      if (error instanceof AxiosError) {
-        if (error.response?.status === 403) {
-          throw new Error('Admin access required')
-        }
-        throw new Error(
-          error.response?.data?.error || 'Failed to trigger enhancement'
-        )
-      }
-      throw error
-    }
-  }
-
-  /**
-   * Get enhancement job status
-   */
-  async getEnhancementStatus(jobId: string): Promise<EnhancementJob> {
-    try {
-      const response = await this.client.get(`/enhance/${jobId}`)
-
-      if (!isValidApiResponse(response.data)) {
-        throw new Error('Invalid response from server')
-      }
-
-      // Dictionary API returns data in a different format
-      let jobData = response.data
-      if (response.data.success && response.data.data) {
-        jobData = response.data.data
-      } else if (response.data.data) {
-        jobData = response.data.data
-      }
-
-      return EnhancementJobSchema.parse(jobData)
-    } catch (error) {
-      if (error instanceof AxiosError) {
-        throw new Error(
-          error.response?.data?.error || 'Failed to get enhancement status'
-        )
-      }
-      throw error
-    }
-  }
-
-  /**
-   * Reset rate limiters (useful for testing or special cases)
-   */
-  resetRateLimits(): void {
-    this.searchRateLimiter.reset()
-    this.batchRateLimiter.reset()
   }
 }
 

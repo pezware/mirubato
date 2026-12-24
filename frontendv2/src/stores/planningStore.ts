@@ -2683,6 +2683,3 @@ export const useDueTodayOccurrences = () =>
 
 export const useUpcomingOccurrences = () =>
   usePlanningStore(selectUpcomingOccurrences)
-
-export const useNextActionableOccurrence = () =>
-  usePlanningStore(selectNextActionableOccurrence)

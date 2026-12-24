@@ -55,8 +55,6 @@ export const ExtendedLanguage = z.enum([
   'la',
 ])
 
-export type ExtendedLanguage = z.infer<typeof ExtendedLanguage>
-
 // Safe string schema that sanitizes output
 const SafeString = z.string().transform(val => sanitizeOutput(val))
 
@@ -248,25 +246,10 @@ export const SearchResultSchema = z.object({
   detectedTermLanguage: ExtendedLanguage.nullable().optional(),
 })
 
-export const BatchQueryResponseSchema = z.object({
-  found: z.array(DictionaryEntrySchema),
-  not_found: z.array(SafeString),
-  processing: z.array(SafeString).optional(),
-})
-
 export const FeedbackSchema = z.object({
   rating: z.number().min(1).max(5).optional(),
   helpful: z.boolean().optional(),
   text: SafeString.optional(),
-})
-
-export const EnhancementJobSchema = z.object({
-  job_id: z.string(),
-  status: z.enum(['pending', 'processing', 'completed', 'failed']),
-  terms_queued: z.number(),
-  terms_processed: z.number().optional(),
-  estimated_completion: z.string().datetime().optional(),
-  error: SafeString.optional(),
 })
 
 // Multi-language response schema
@@ -276,48 +259,10 @@ export const MultiLanguageTermResponseSchema = z.object({
   languages: z.record(z.string(), DictionaryEntrySchema),
 })
 
-// API response wrapper schemas
-export const SuccessResponseSchema = <T extends z.ZodTypeAny>(dataSchema: T) =>
-  z.object({
-    status: z.literal('success'),
-    data: dataSchema,
-    meta: z
-      .object({
-        timestamp: z.string().datetime(),
-        request_id: z.string().optional(),
-      })
-      .optional(),
-  })
-
-export const ErrorResponseSchema = z.object({
-  status: z.literal('error'),
-  error: z.string(),
-  code: z.string().optional(),
-  details: z.record(z.string(), z.unknown()).optional(),
-})
-
-export const ApiResponseSchema = <T extends z.ZodTypeAny>(dataSchema: T) =>
-  z.union([SuccessResponseSchema(dataSchema), ErrorResponseSchema])
-
-// Type exports
-export type Pronunciation = z.infer<typeof PronunciationSchema>
-export type Definition = z.infer<typeof DefinitionSchema>
-export type WikipediaReference = z.infer<typeof WikipediaReferenceSchema>
-export type Book = z.infer<typeof BookSchema>
-export type ResearchPaper = z.infer<typeof ResearchPaperSchema>
-export type Video = z.infer<typeof VideoSchema>
-export type MediaReferences = z.infer<typeof MediaReferencesSchema>
-export type InstrumentStore = z.infer<typeof InstrumentStoreSchema>
-export type ShoppingReferences = z.infer<typeof ShoppingReferencesSchema>
 export type References = z.infer<typeof ReferencesSchema>
-export type QualityScore = z.infer<typeof QualityScoreSchema>
-export type EntryMetadata = z.infer<typeof EntryMetadataSchema>
-export type AIMetadata = z.infer<typeof AIMetadataSchema>
 export type DictionaryEntry = z.infer<typeof DictionaryEntrySchema>
 export type SearchResult = z.infer<typeof SearchResultSchema>
-export type BatchQueryResponse = z.infer<typeof BatchQueryResponseSchema>
 export type Feedback = z.infer<typeof FeedbackSchema>
-export type EnhancementJob = z.infer<typeof EnhancementJobSchema>
 export type MultiLanguageTermResponse = z.infer<
   typeof MultiLanguageTermResponseSchema
 >
@@ -381,28 +326,6 @@ export interface DictionaryState {
   currentPage: number
   totalPages: number
   totalResults: number
-}
-
-// Validation helper functions
-export const validateDictionaryEntry = (data: unknown): DictionaryEntry => {
-  return DictionaryEntrySchema.parse(data)
-}
-
-export const validateSearchResult = (data: unknown): SearchResult => {
-  return SearchResultSchema.parse(data)
-}
-
-export const validateBatchResponse = (data: unknown): BatchQueryResponse => {
-  return BatchQueryResponseSchema.parse(data)
-}
-
-export const validateApiResponse = <T>(
-  data: unknown,
-  dataSchema: z.ZodType<T>
-): { status: 'success'; data: T } | { status: 'error'; error: string } => {
-  return ApiResponseSchema(dataSchema).parse(data) as
-    | { status: 'success'; data: T }
-    | { status: 'error'; error: string }
 }
 
 // Component prop types
