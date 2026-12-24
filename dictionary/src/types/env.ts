@@ -71,10 +71,3 @@ export interface Variables {
   // Request tracking
   requestId?: string
 }
-
-export interface Context {
-  env: Env
-  request: Request
-  waitUntil: (promise: Promise<unknown>) => void
-  passThroughOnException: () => void
-}

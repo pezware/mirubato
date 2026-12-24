@@ -8,15 +8,6 @@
 import type { D1Database } from '@cloudflare/workers-types'
 import type { Env } from '../types/env'
 
-export interface TokenUsageRecord {
-  id: string
-  date: string
-  model: string
-  tokens_used: number
-  terms_processed: number
-  created_at: string
-}
-
 export class TokenBudgetManager {
   private readonly DAILY_FREE_TIER = 10000 // Cloudflare AI free tier
   private readonly SEED_ALLOCATION_PERCENT = 0.5 // 50% for seeding

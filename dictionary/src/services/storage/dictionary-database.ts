@@ -7,7 +7,6 @@ import {
   DictionaryEntry,
   SearchQuery,
   SearchResult,
-  QualityCheckpoint,
   SearchAnalytics,
   UserFeedback,
   TermType,
@@ -482,35 +481,6 @@ export class DictionaryDatabase {
   }
 
   /**
-   * Save quality checkpoint
-   */
-  async saveCheckpoint(checkpoint: QualityCheckpoint): Promise<void> {
-    await this.db
-      .prepare(
-        `
-        INSERT INTO quality_checkpoints (
-          id, entry_id, check_type, score_before, score_after,
-          improvements, model_used, checked_at, checked_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `
-      )
-      .bind(
-        checkpoint.id,
-        checkpoint.entry_id,
-        checkpoint.check_type,
-        checkpoint.score_before,
-        checkpoint.score_after,
-        checkpoint.improvements
-          ? JSON.stringify(checkpoint.improvements)
-          : null,
-        checkpoint.model_used,
-        checkpoint.checked_at,
-        checkpoint.checked_by || null
-      )
-      .run()
-  }
-
-  /**
    * Get popular searches
    */
   async getPopularSearches(limit: number = 20): Promise<
@@ -808,17 +778,6 @@ export class DictionaryDatabase {
       .all()
 
     return results.results.map(row => this.deserializeEntry(row))
-  }
-
-  /**
-   * Get total count of entries
-   */
-  async getTotalCount(): Promise<number> {
-    const result = await this.db
-      .prepare('SELECT COUNT(*) as count FROM dictionary_entries')
-      .first()
-
-    return Number(result?.count) || 0
   }
 
   /**

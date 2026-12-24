@@ -233,13 +233,3 @@ function generateFullTemplate(
 </body>
 </html>`
 }
-
-/**
- * Get the PDF.js library URLs for a specific version
- */
-export function getPdfJsUrls(version = '4.0.379') {
-  return {
-    main: `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${version}/pdf.min.mjs`,
-    worker: `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${version}/pdf.worker.min.mjs`,
-  }
-}

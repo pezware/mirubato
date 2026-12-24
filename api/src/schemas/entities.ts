@@ -270,14 +270,3 @@ export const PlanTemplateSchema = z.object({
 export const PartialPlanTemplateSchema = PlanTemplateSchema.partial().required({
   id: true,
 })
-
-// Type exports for TypeScript
-export type LogbookEntry = z.infer<typeof LogbookEntrySchema>
-export type Goal = z.infer<typeof GoalSchema>
-export type NotificationSettings = z.infer<typeof NotificationSettingsSchema>
-export type Piece = z.infer<typeof PieceSchema>
-export type PartialLogbookEntry = z.infer<typeof PartialLogbookEntrySchema>
-export type PartialGoal = z.infer<typeof PartialGoalSchema>
-export type PracticePlan = z.infer<typeof PracticePlanSchema>
-export type PlanOccurrence = z.infer<typeof PlanOccurrenceSchema>
-export type PlanTemplate = z.infer<typeof PlanTemplateSchema>

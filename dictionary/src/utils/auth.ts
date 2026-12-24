@@ -70,18 +70,3 @@ export async function generateAccessToken(
 
   return jwt
 }
-
-/**
- * Verify JWT access token
- */
-export async function verifyAccessToken(
-  token: string,
-  secret: string
-): Promise<{ email: string; isAdmin: boolean }> {
-  const { payload } = await jwtVerify(token, new TextEncoder().encode(secret))
-
-  return {
-    email: payload.email as string,
-    isAdmin: (payload.isAdmin as boolean) || false,
-  }
-}

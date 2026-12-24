@@ -170,37 +170,3 @@ export const normalizeScoreIdBody = async (c: Context, next: Next) => {
 
   await next()
 }
-
-/**
- * Middleware to normalize scoreId in query parameters
- * Use this for GET requests with scoreId in query string
- */
-export const normalizeScoreIdQuery = async (c: Context, next: Next) => {
-  const scoreId = c.req.query('scoreId')
-
-  if (scoreId) {
-    const normalized = normalizeExistingScoreId(scoreId)
-
-    // Store normalized version in context
-    c.set('normalizedQueryScoreId', normalized)
-  }
-
-  await next()
-}
-
-/**
- * Combined middleware that normalizes scoreId from all sources
- * Use this when you want to handle params, body, and query all at once
- */
-export const normalizeAllScoreIds = async (c: Context, next: Next) => {
-  // Normalize URL parameters
-  await normalizeScoreIdParam(c, async () => {})
-
-  // Normalize request body
-  await normalizeScoreIdBody(c, async () => {})
-
-  // Normalize query parameters
-  await normalizeScoreIdQuery(c, async () => {})
-
-  await next()
-}

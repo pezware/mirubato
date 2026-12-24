@@ -3,7 +3,7 @@
  * Based on Cloudflare Workers AI documentation: https://developers.cloudflare.com/workers-ai/
  */
 
-import { CloudflareAIModels, AIPipelineConfig } from '../types/ai'
+import { CloudflareAIModels } from '../types/ai'
 
 export const CLOUDFLARE_AI_MODELS: CloudflareAIModels = {
   TEXT_GENERATION: {
@@ -100,43 +100,6 @@ export const CLOUDFLARE_AI_MODELS: CloudflareAIModels = {
       ],
       labels: ['positive', 'negative'],
     },
-  },
-}
-
-// Recommended pipeline configuration for the dictionary service
-export const AI_PIPELINE_CONFIG: AIPipelineConfig = {
-  // Step 1: Definition Generation
-  definition: {
-    primary: CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_1_8B,
-    fallback: CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_2_3B,
-    retries: 2,
-    timeout: 5000, // 5 seconds
-  },
-
-  // Step 2: Quality Validation
-  validation: {
-    model: CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_2_3B,
-    scoreThreshold: 70,
-    retries: 1,
-    timeout: 3000, // 3 seconds
-  },
-
-  // Step 3: Enhancement (Weekly Batch)
-  enhancement: {
-    model: CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_1_8B,
-    batchSize: 100,
-    schedule: '0 0 * * 0', // Weekly on Sunday at midnight
-    config: {
-      temperature: 0.7, // Higher for creativity
-      max_tokens: 1500,
-    },
-  },
-
-  // Step 4: Embedding for Search
-  search: {
-    model: CLOUDFLARE_AI_MODELS.EMBEDDINGS.BGE_BASE,
-    cacheEmbeddings: true,
-    similarityThreshold: 0.8,
   },
 }
 

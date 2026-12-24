@@ -1310,14 +1310,6 @@ export class SyncCoordinator implements DurableObject {
     }
   }
 
-  private broadcast(data: SyncEvent, excludeClientId?: string): void {
-    for (const clientId of this.clients.keys()) {
-      if (clientId !== excludeClientId) {
-        this.sendToClient(clientId, data)
-      }
-    }
-  }
-
   // Cleanup disconnected clients periodically
   async alarm(): Promise<void> {
     const now = new Date()

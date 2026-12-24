@@ -176,30 +176,6 @@ export function isSameComposer(name1: string, name2: string): boolean {
 }
 
 /**
- * Gets all variations of a canonical composer name
- * @param canonicalName - The canonical composer name
- * @returns Array of all known variations
- */
-export function getComposerVariations(canonicalName: string): string[] {
-  const variations: string[] = [canonicalName]
-
-  // Find all variations that map to this canonical name
-  for (const [variation, canonical] of Object.entries(
-    COMPOSER_CANONICAL_NAMES
-  )) {
-    if (canonical === canonicalName && !variations.includes(variation)) {
-      // Format the variation properly for display
-      const formatted = formatComposerName(variation)
-      if (!variations.includes(formatted)) {
-        variations.push(formatted)
-      }
-    }
-  }
-
-  return variations
-}
-
-/**
  * Extracts catalog info if present in a composer field
  * @param composerField - The composer field that might contain catalog info
  * @returns Object with composer name and catalog info separated

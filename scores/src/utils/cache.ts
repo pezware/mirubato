@@ -207,26 +207,6 @@ export async function getCachedResponse(
 }
 
 /**
- * Purge cache for a specific URL pattern
- */
-export async function purgeCache(
-  pattern: string,
-  c: { req: { url: string } }
-): Promise<void> {
-  try {
-    const cache = await caches.open('v1')
-
-    // For Cloudflare Workers, we need to construct the full URL
-    const url = new URL(pattern, c.req.url)
-    const request = new Request(url.toString())
-
-    await cache.delete(request)
-  } catch (error) {
-    console.error('Failed to purge cache:', error)
-  }
-}
-
-/**
  * Handle conditional requests (If-None-Match, If-Modified-Since)
  */
 export function handleConditionalRequest(

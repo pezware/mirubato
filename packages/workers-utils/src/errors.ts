@@ -71,16 +71,6 @@ export class AuthenticationError extends WorkerError {
 }
 
 /**
- * Authorization/permission error (403)
- */
-export class AuthorizationError extends WorkerError {
-  constructor(message: string, details?: Record<string, unknown>) {
-    super('AUTHORIZATION_ERROR', message, 403, details)
-    this.name = 'AuthorizationError'
-  }
-}
-
-/**
  * Rate limit exceeded error (429)
  */
 export class RateLimitError extends WorkerError {
@@ -240,27 +230,4 @@ export function createApiResponse<T>(
       ...meta,
     },
   }
-}
-
-/**
- * Log errors with context
- */
-export function logError(
-  error: Error,
-  context: {
-    request_id?: string
-    user_id?: string
-    operation?: string
-    [key: string]: unknown
-  }
-): void {
-  console.error('Error occurred:', {
-    error: {
-      name: error.name,
-      message: error.message,
-      stack: error.stack,
-    },
-    context,
-    timestamp: new Date().toISOString(),
-  })
 }

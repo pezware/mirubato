@@ -160,31 +160,6 @@ export class IdempotencyManager {
 
     return body
   }
-
-  /**
-   * Generate a unique idempotency key
-   */
-  static generateKey(): string {
-    return `idem_${nanoid()}`
-  }
-
-  /**
-   * Create a deterministic key based on content
-   */
-  static async createDeterministicKey(
-    userId: string,
-    operation: string,
-    content: unknown
-  ): Promise<string> {
-    const encoder = new TextEncoder()
-    const payload = `${userId}:${operation}:${JSON.stringify(content)}`
-    const data = encoder.encode(payload)
-    const hashBuffer = await crypto.subtle.digest('SHA-256', data)
-    const hashHex = Array.from(new Uint8Array(hashBuffer))
-      .map(byte => byte.toString(16).padStart(2, '0'))
-      .join('')
-    return `idem_${hashHex.substring(0, 16)}`
-  }
 }
 
 /**
