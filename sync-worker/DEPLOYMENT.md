@@ -80,12 +80,12 @@ Configure these domains in Cloudflare Dashboard:
 The sync worker uses Durable Objects for user session coordination:
 
 ```toml
-[[migrations]]
-tag = "v1"
-new_classes = ["SyncCoordinator"]
+[exports.SyncCoordinator]
+type = "durable-object"
+storage = "legacy-kv"
 ```
 
-This migration is applied automatically on first deployment.
+The class was created on the key-value backend, so `storage` must stay `legacy-kv`. A Worker deployed with `exports` can never go back to `[[migrations]]`, so older branches that still use `[[migrations]]` can't deploy it.
 
 ## Monitoring & Logs
 

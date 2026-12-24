@@ -17,8 +17,8 @@ const base = {
   compatibilityDate: '2025-08-21',
   compatibilityFlags: ['nodejs_compat'],
   entrypoint: 'src/index.ts',
-  // SyncCoordinator was created by wrangler migration `v1` with
-  // `new_classes`, i.e. the key-value storage backend. It must stay
+  // Same as [exports.SyncCoordinator] in wrangler.toml. The class was created
+  // with `new_classes`, i.e. the key-value storage backend. It must stay
   // `legacy-kv`: an existing namespace can't be switched to SQLite, and
   // declaring it as such would fail the deploy or orphan its state.
   exports: {

@@ -44,7 +44,7 @@
     "merge-stream": "^2.0.0",
     "prettier": "^3.5.3",
     "rollup": "^4.59.0",
-    "wrangler": "^4.61.1",
+    "wrangler": "^4.176.0",
     "ws": "8.23.3"
   },
   "dependencies": {

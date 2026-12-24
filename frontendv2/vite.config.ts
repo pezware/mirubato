@@ -55,9 +55,12 @@ const getBuildInfo = () => {
 
 // The cf CLI (cf dev / cf build / cf deploy) needs the Cloudflare Vite plugin.
 // It's opt-in so plain `vite` and `vite build` (what wrangler deploys) behave
-// exactly as before; the cf:* package scripts set MIRUBATO_CF=1.
+// exactly as before; the cf:* package scripts set MIRUBATO_CF=1. cf itself sets
+// CLOUDFLARE_VITE_FORCE_BUILD_OUTPUT. Without the plugin, a bare `cf deploy`
+// would skip cloudflare.config.ts and ship whatever cf built last.
 const cloudflarePlugins =
-  process.env.MIRUBATO_CF === '1'
+  process.env.MIRUBATO_CF === '1' ||
+  process.env.CLOUDFLARE_VITE_FORCE_BUILD_OUTPUT === 'true'
     ? [(await import('@cloudflare/vite-plugin')).cloudflare()]
     : []
 

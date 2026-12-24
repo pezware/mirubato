@@ -31,7 +31,7 @@
     "cf": "1.2.0",
     "typescript": "~5.8.3",
     "vite": "7.3.8",
-    "wrangler": "^4.61.1"
+    "wrangler": "^4.176.0"
   },
   "dependencies": {
     "@mirubato/utils": "workspace:*",
