@@ -212,25 +212,20 @@ Each service with D1 has its own migrations:
 cd api && wrangler d1 migrations create DB "add_user_preferences"
 
 # Apply migrations per service
-cd api && wrangler d1 migrations apply DB --env staging
-cd scores && wrangler d1 migrations apply DB --env staging
-cd sync-worker && wrangler d1 migrations apply DB --env staging
+cd api && pnpm run db:migrate:staging # also covers sync-worker
+cd scores && pnpm run db:migrate:staging
 ```
 
-#### Migration Safety (🔄 Planned)
+#### Migration Safety
 
-**Note**: The safe-migrate.sh script shown below is an example pattern, not currently implemented.
+For the API database, `api/scripts/safe-migrate.sh` checks the migration history, makes a backup and applies what is pending:
 
 ```bash
-# Recommended pattern for production migrations
-# 1. Backup before migration
-wrangler d1 export DB --output "backup-$(date +%Y%m%d-%H%M%S).sql" --env production
+# 1. See what is recorded and what is pending (read-only)
+cd api && pnpm run db:check:production
 
-# 2. Apply migration
-cd [service] && wrangler d1 migrations apply DB --env production
-
-# 3. Verify migration
-wrangler d1 execute DB --command "SELECT * FROM _cf_migrations" --env production
+# 2. Check, back up and apply
+cd api && pnpm run db:migrate:production
 ```
 
 **Operational Limits**:

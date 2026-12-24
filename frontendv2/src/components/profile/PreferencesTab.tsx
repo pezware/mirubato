@@ -11,6 +11,7 @@ import {
   Input,
 } from '../ui'
 import { useUserPreferences } from '../../hooks/useUserPreferences'
+import { switchLanguage } from '../../i18n/config'
 import { showToast } from '../../utils/toastManager'
 
 const languages = [
@@ -56,9 +57,12 @@ export function PreferencesTab() {
 
   const [customInstrumentInput, setCustomInstrumentInput] = useState('')
 
-  const handleLanguageChange = (languageCode: string) => {
-    i18n.changeLanguage(languageCode)
-    showToast(t('profile:languageChanged', 'Language updated'), 'success')
+  const handleLanguageChange = async (languageCode: string) => {
+    if (await switchLanguage(languageCode)) {
+      showToast(i18n.t('profile:languageChanged'), 'success')
+    } else {
+      showToast(i18n.t('common:languageLoadError'), 'error')
+    }
   }
 
   const handleInstrumentChange = (instrument: string) => {

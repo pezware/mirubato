@@ -53,6 +53,13 @@ describe('API Basic Tests', () => {
     expect(response.status).toBe(404)
   })
 
+  it('should not expose database tools without a login', async () => {
+    for (const path of ['/api/debug/migrate', '/api/debug/db-status']) {
+      const response = await app.request(path, {}, mockEnv)
+      expect(response.status).toBe(404)
+    }
+  })
+
   it('should return API info at root', async () => {
     const response = await app.request('/api', {}, mockEnv)
     const data = await response.json()

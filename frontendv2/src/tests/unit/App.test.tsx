@@ -19,10 +19,6 @@ vi.mock('../../utils/migrations/lowercaseMigration', () => ({
   runLowercaseMigration: vi.fn(),
 }))
 
-vi.mock('../../utils/pdfWorkerSetup', () => ({
-  setupPdfWorker: vi.fn(),
-}))
-
 vi.mock('../../modules/auto-logging', () => ({
   AutoLoggingProvider: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>

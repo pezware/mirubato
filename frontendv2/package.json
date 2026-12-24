@@ -46,7 +46,6 @@
     "immer": "^10.1.1",
     "lucide-react": "^0.525.0",
     "nanoid": "^6.0.1",
-    "pdfjs-dist": "^5.3.93",
     "react": "^19.0.0",
     "react-chartjs-2": "^5.3.0",
     "react-dom": "^19.0.0",
