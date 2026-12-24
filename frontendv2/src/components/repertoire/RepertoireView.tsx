@@ -25,6 +25,7 @@ import {
 } from '@/utils/scoreIdNormalizer'
 import { Music } from 'lucide-react'
 import { useSubmissionProtection } from '@/hooks/useSubmissionProtection'
+import { isPracticeEntry } from '@/utils/practiceEntries'
 
 interface RecentPractice {
   id: string
@@ -126,6 +127,9 @@ export default function RepertoireView({ analytics }: RepertoireViewProps) {
       // Get practice data from analytics
       // First try to match by scoreId, then fall back to matching by piece title/composer
       const practiceSessions = analytics.filteredEntries.filter(entry => {
+        // Status changes are history, not practice
+        if (!isPracticeEntry(entry)) return false
+
         // Direct scoreId match using normalized comparison
         if (entry.scoreId && isSameScore(entry.scoreId, item.scoreId)) {
           return true

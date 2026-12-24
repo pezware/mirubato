@@ -16,6 +16,7 @@ import { useAuthStore } from './authStore'
 import { getWebSocketSync, type SyncEvent } from '@/services/webSocketSync'
 import { localEventBus } from '@/services/localEventBus'
 import { getErrorMessage, parseJsonSafely } from '@/utils/typeGuards'
+import { isPracticeEntry } from '@/utils/practiceEntries'
 
 interface RepertoireStatus {
   planned: 'planned'
@@ -461,7 +462,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
           // Create a logbook entry for the status change
           await logbookStore.createEntry({
             timestamp: new Date().toISOString(),
-            duration: 1, // 1 minute
+            duration: 0, // Not practice time
             type: 'status_change',
             scoreId: normalizedId,
             notes: `Status changed: ${existing.status} → ${updates.status}`,
@@ -517,7 +518,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
           // Create a logbook entry for the status change
           await logbookStore.createEntry({
             timestamp: new Date().toISOString(),
-            duration: 1, // 1 minute
+            duration: 0, // Not practice time
             type: 'status_change',
             scoreId: scoreId,
             notes: `Status changed: ${existing.status} → ${updates.status}`,
@@ -1406,7 +1407,9 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
     try {
       // Try to get practice history from logbook
       const allEntries = await logbookApi.getEntries()
-      const entries = allEntries.filter(entry => entry.scoreId === scoreId)
+      const entries = allEntries.filter(
+        entry => entry.scoreId === scoreId && isPracticeEntry(entry)
+      )
 
       // Calculate total practice time
       const totalMinutes = entries.reduce(
@@ -1497,6 +1500,9 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
 
     // Check if entry has a scoreId
     if (!entry.scoreId) return
+
+    // Status changes are history, not progress toward a practice goal
+    if (!isPracticeEntry(entry)) return
 
     // Get goals for this score
     const scoreGoals = Array.from(goals.values()).filter(

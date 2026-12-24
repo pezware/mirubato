@@ -13,6 +13,10 @@ import {
   isCanonicalScoreId,
 } from '../../utils/scoreIdNormalizer'
 
+// Status changes live in the logbook as history, not practice. Older ones were
+// saved with a nominal 1 minute duration, so stats must exclude them by type.
+const IS_PRACTICE_ENTRY = `LOWER(COALESCE(json_extract(sd.data, '$.type'), 'practice')) != 'status_change'`
+
 // Validation schemas
 const repertoireStatusSchema = z.enum([
   'planned',
@@ -76,6 +80,7 @@ repertoireHandler.get('/', async c => {
         LEFT JOIN sync_data sd ON sd.user_id = r.user_id
           AND json_extract(sd.data, '$.scoreId') = r.score_id
           AND sd.entity_type = 'logbook_entry'
+          AND ${IS_PRACTICE_ENTRY}
         WHERE r.user_id = ?
         GROUP BY r.id
         ORDER BY r.updated_at DESC
@@ -131,6 +136,7 @@ repertoireHandler.get('/:scoreId/stats', async c => {
         LEFT JOIN sync_data sd ON sd.user_id = r.user_id
           AND json_extract(sd.data, '$.scoreId') = r.score_id
           AND sd.entity_type = 'logbook_entry'
+          AND ${IS_PRACTICE_ENTRY}
         WHERE r.user_id = ? AND r.score_id = ?
         GROUP BY r.id
       `
@@ -153,6 +159,7 @@ repertoireHandler.get('/:scoreId/stats', async c => {
         WHERE sd.user_id = ? 
           AND json_extract(sd.data, '$.scoreId') = ?
           AND sd.entity_type = 'logbook_entry'
+          AND ${IS_PRACTICE_ENTRY}
         ORDER BY json_extract(sd.data, '$.timestamp') DESC
         LIMIT 50
       `

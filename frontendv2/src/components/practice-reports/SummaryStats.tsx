@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { LogbookEntry } from '../../api/logbook'
 import { EnhancedAnalyticsData } from '../../types/reporting'
+import { isPracticeEntry } from '../../utils/practiceEntries'
 
 interface SummaryStatsProps {
   filteredAndSortedEntries: LogbookEntry[]
@@ -18,10 +19,9 @@ export function SummaryStats({
   // Calculate time period totals
   const getTimePeriodTotal = () => {
     // Use filtered entries directly as they already contain the correct date range
-    return filteredAndSortedEntries.reduce(
-      (sum, entry) => sum + entry.duration,
-      0
-    )
+    return filteredAndSortedEntries
+      .filter(isPracticeEntry)
+      .reduce((sum, entry) => sum + entry.duration, 0)
   }
 
   // Custom formatting for Total stat when > 100 hours

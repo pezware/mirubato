@@ -34,6 +34,7 @@ import type {
   PlanOccurrence,
   PlanTemplate,
 } from '../../api/planning'
+import { isPracticeEntry } from '@/utils/practiceEntries'
 
 interface DataExportFormat {
   logbook: LogbookEntry[]
@@ -111,10 +112,9 @@ export function DataTab() {
     plansCount: plans.length,
     occurrencesCount: occurrences.length,
     templatesCount: templates.length,
-    totalPracticeMinutes: entries.reduce(
-      (sum, entry) => sum + (entry.duration || 0),
-      0
-    ),
+    totalPracticeMinutes: entries
+      .filter(isPracticeEntry)
+      .reduce((sum, entry) => sum + (entry.duration || 0), 0),
   }
 
   const handleSyncBeforeExport = async () => {
