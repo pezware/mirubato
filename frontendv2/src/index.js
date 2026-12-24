@@ -26,10 +26,18 @@ export default {
         response = new Response(response.body, response)
       }
 
+      // public/_headers marks everything under /assets/ as cacheable for a year,
+      // also a file that is missing for a moment during a deploy. Without this,
+      // a browser that asked in that moment would never ask again.
+      if (response.status === 404) {
+        response = new Response(response.body, response)
+        response.headers.set('Cache-Control', 'no-store')
+      }
+
       // Ensure proper Content-Type headers for CSS and JS files
       if (response.status === 200) {
         const headers = new Headers(response.headers)
-        const ext = url.pathname.split('.').pop()?.toLowerCase()
+        const ext = url.pathname.match(/\.([^./]+)$/)?.[1].toLowerCase()
 
         // Set Content-Type based on file extension
         if (ext === 'css' && !headers.get('content-type')) {
