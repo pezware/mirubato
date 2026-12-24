@@ -269,7 +269,12 @@ IMPORTANT: Respond with valid JSON only. No markdown, no additional text, just t
           ) => Promise<unknown>
         }
       ).run(CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_3_70B.model, {
-        prompt: 'Reply with "OK" in JSON format: {"status": "OK"}',
+        messages: [
+          {
+            role: 'user',
+            content: 'Reply with "OK" in JSON format: {"status": "OK"}',
+          },
+        ],
         max_tokens: 20,
         temperature: 0,
       })) as { response?: string; error?: string }
