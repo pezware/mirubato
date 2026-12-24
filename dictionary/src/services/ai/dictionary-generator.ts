@@ -295,7 +295,7 @@ export class DictionaryGenerator {
   ): Promise<References> {
     const prompt = PROMPT_TEMPLATES.referenceExtraction(term, type)
 
-    const model = selectModel('definition', true) // Use fast model for references
+    const model = selectModel('definition')
     const response = await this.aiService.generateStructuredContent(
       prompt,
       model,
@@ -527,7 +527,7 @@ Select the number (1-${suggestions.length}) of the most appropriate article base
 
 Respond with ONLY the number (e.g., "1" or "2"), nothing else.`
 
-      const model = selectModel('definition', true) // Use fast model
+      const model = selectModel('definition')
       const response = await this.aiService.generateStructuredContent(
         prompt,
         model,
@@ -635,7 +635,7 @@ Respond with ONLY the number (e.g., "1" or "2"), nothing else.`
       const prompt = PROMPT_TEMPLATES.qualityCheck(
         entry as unknown as Record<string, unknown>
       )
-      const model = selectModel('quality', true) // Use fast model
+      const model = selectModel('quality')
 
       const response = await this.aiService.generateStructuredContent(
         prompt,
@@ -686,7 +686,7 @@ Respond with ONLY the number (e.g., "1" or "2"), nothing else.`
       entry.definition.detailed
     )
 
-    const model = selectModel('definition', true)
+    const model = selectModel('definition')
     const response = await this.aiService.generateStructuredContent(
       prompt,
       model,

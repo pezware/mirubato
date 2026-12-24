@@ -7,46 +7,6 @@ import { CloudflareAIModels } from '../types/ai'
 
 export const CLOUDFLARE_AI_MODELS: CloudflareAIModels = {
   TEXT_GENERATION: {
-    LLAMA_3_1_8B: {
-      model: '@cf/meta/llama-3.1-8b-instruct',
-      provider: 'cloudflare',
-      maxTokens: 2048,
-      temperature: 0.3,
-      top_p: 0.9,
-      frequency_penalty: 0.1,
-      presence_penalty: 0.1,
-      cost_per_million_tokens: 0.04,
-      latency_estimate_ms: 500,
-      strengths: [
-        'Structured output',
-        'Musical knowledge',
-        'JSON formatting',
-        'Multi-language',
-      ],
-      use_cases: [
-        'definition_generation',
-        'content_enhancement',
-        'reference_extraction',
-      ],
-    },
-
-    LLAMA_3_2_3B: {
-      model: '@cf/meta/llama-3.2-3b-instruct',
-      provider: 'cloudflare',
-      maxTokens: 1024,
-      temperature: 0.1,
-      top_p: 0.95,
-      cost_per_million_tokens: 0.049,
-      latency_estimate_ms: 200,
-      strengths: [
-        'Very fast response',
-        'Cost-effective',
-        'Good for validation',
-        'Consistent output',
-      ],
-      use_cases: ['quality_validation', 'simple_queries', 'classification'],
-    },
-
     LLAMA_3_3_70B: {
       model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
       provider: 'cloudflare',
@@ -61,7 +21,13 @@ export const CLOUDFLARE_AI_MODELS: CloudflareAIModels = {
         'Excellent for etymology',
         'Superior musical knowledge',
       ],
-      use_cases: ['complex_definitions', 'etymology', 'content_enhancement'],
+      use_cases: [
+        'definition_generation',
+        'reference_extraction',
+        'quality_validation',
+        'classification',
+        'content_enhancement',
+      ],
     },
   },
 
@@ -277,32 +243,8 @@ Be objective and constructive in your assessment.`,
 }
 
 // Model selection helper
-export function selectModel(
-  operation: string,
-  preferFast: boolean = false
-): string {
-  switch (operation) {
-    case 'definition':
-      return preferFast
-        ? CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_2_3B.model
-        : CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_1_8B.model
-
-    case 'validation':
-      return CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_2_3B.model
-
-    case 'enhancement':
-      return CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_3_70B.model
-
-    case 'translation':
-      return CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_1_8B.model
-
-    case 'embedding':
-      return CLOUDFLARE_AI_MODELS.EMBEDDINGS.BGE_BASE.model
-
-    case 'quality':
-      return CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_2_3B.model
-
-    default:
-      return CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_1_8B.model
-  }
+export function selectModel(operation: string): string {
+  return operation === 'embedding'
+    ? CLOUDFLARE_AI_MODELS.EMBEDDINGS.BGE_BASE.model
+    : CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_3_70B.model
 }

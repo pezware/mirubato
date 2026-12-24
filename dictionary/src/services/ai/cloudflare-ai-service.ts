@@ -15,7 +15,7 @@ export class CloudflareAIService {
    */
   async generateStructuredContent(
     prompt: string,
-    model: string = '@cf/meta/llama-3.1-8b-instruct',
+    model: string = CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_3_70B.model,
     options: {
       max_tokens?: number
       temperature?: number
@@ -33,13 +33,20 @@ IMPORTANT: Respond with valid JSON only. No markdown, no additional text, just t
 
       // @ts-expect-error - CF AI model string not in type union
       const response = (await this.env.AI.run(model, {
-        prompt: structuredPrompt,
+        // As a raw prompt, Llama 3.3 repeats its answer until max_tokens
+        messages: [{ role: 'user', content: structuredPrompt }],
         max_tokens: options.max_tokens || 500,
         temperature: options.temperature || 0.3,
         top_p: options.top_p || 0.9,
         stream: options.stream || false,
         // Note: Cloudflare AI doesn't support all OpenAI parameters yet
-      })) as { response?: string; error?: string }
+      })) as { response?: unknown; error?: string }
+
+      // Workers AI can return JSON answers already parsed
+      const text =
+        response.response && typeof response.response !== 'string'
+          ? JSON.stringify(response.response)
+          : (response.response as string | undefined)
 
       const latency = Date.now() - startTime
 
@@ -49,17 +56,17 @@ IMPORTANT: Respond with valid JSON only. No markdown, no additional text, just t
         model_provider: 'cloudflare',
         operation_type: 'generation',
         prompt_tokens: this.estimateTokens(structuredPrompt),
-        completion_tokens: this.estimateTokens(response.response || ''),
+        completion_tokens: this.estimateTokens(text || ''),
         total_tokens:
           this.estimateTokens(structuredPrompt) +
-          this.estimateTokens(response.response || ''),
+          this.estimateTokens(text || ''),
         latency_ms: latency,
-        success: !!response.response,
+        success: !!text,
         error_message: response.error,
       })
 
       return {
-        response: response.response,
+        response: text,
         error: response.error,
         model: model,
         latency_ms: latency,
@@ -154,7 +161,7 @@ IMPORTANT: Respond with valid JSON only. No markdown, no additional text, just t
    */
   async batchGenerate(
     prompts: string[],
-    model: string = '@cf/meta/llama-3.1-8b-instruct',
+    model: string = CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_3_70B.model,
     options: {
       max_tokens?: number
       temperature?: number
@@ -261,8 +268,13 @@ IMPORTANT: Respond with valid JSON only. No markdown, no additional text, just t
             params: Record<string, unknown>
           ) => Promise<unknown>
         }
-      ).run('@cf/meta/llama-3.1-8b-instruct', {
-        prompt: 'Reply with "OK" in JSON format: {"status": "OK"}',
+      ).run(CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_3_70B.model, {
+        messages: [
+          {
+            role: 'user',
+            content: 'Reply with "OK" in JSON format: {"status": "OK"}',
+          },
+        ],
         max_tokens: 20,
         temperature: 0,
       })) as { response?: string; error?: string }

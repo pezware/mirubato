@@ -187,7 +187,7 @@ export class TokenBudgetManager {
 
   /**
    * Estimate tokens for a batch of terms
-   * Based on empirical data: ~840 tokens per term with Llama 3.1 8B
+   * Based on empirical data: ~840 tokens per term
    */
   estimateTokensForBatch(batchSize: number): number {
     const TOKENS_PER_TERM = 840 // Empirical average

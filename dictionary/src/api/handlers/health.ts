@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { Env } from '../../types/env'
+import { CLOUDFLARE_AI_MODELS } from '../../config/ai-models'
 import { CloudflareAIService } from '../../services/ai/cloudflare-ai-service'
 import { SERVICE_VERSION } from '../../utils/version'
 import {
@@ -480,7 +481,7 @@ async function runSmokeTests(env: Env): Promise<SmokeTestResults> {
       try {
         const response = await aiService.generateStructuredContent(
           'Define "forte" in music. Reply with JSON: {"definition": "..."}',
-          '@cf/meta/llama-3.1-8b-instruct',
+          CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_3_70B.model,
           { max_tokens: 100, temperature: 0.3 }
         )
         tests.definition_generation = !!response.response
@@ -489,12 +490,12 @@ async function runSmokeTests(env: Env): Promise<SmokeTestResults> {
       }
     }
 
-    // Test 2: Validate quality with Llama 3.2 3B
+    // Test 2: Validate quality
     if (env.AI) {
       try {
         const response = await aiService.generateStructuredContent(
           'Rate this definition quality (1-10): "A piano is a keyboard instrument." Reply: {"score": N}',
-          '@cf/meta/llama-3.2-3b-instruct',
+          CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_3_70B.model,
           { max_tokens: 50, temperature: 0.1 }
         )
         tests.quality_validation = !!response.response
@@ -508,7 +509,7 @@ async function runSmokeTests(env: Env): Promise<SmokeTestResults> {
       try {
         const response = await aiService.generateStructuredContent(
           'Suggest Wikipedia search for "violin". Reply: {"search": "..."}',
-          '@cf/meta/llama-3.1-8b-instruct',
+          CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_3_70B.model,
           { max_tokens: 50, temperature: 0.1 }
         )
         tests.reference_extraction = !!response.response
@@ -523,7 +524,7 @@ async function runSmokeTests(env: Env): Promise<SmokeTestResults> {
       // Try primary model
       await aiService.generateStructuredContent(
         'Test',
-        '@cf/meta/llama-3.1-8b-instruct',
+        CLOUDFLARE_AI_MODELS.TEXT_GENERATION.LLAMA_3_3_70B.model,
         { max_tokens: 10 }
       )
       fallbackWorked = true
@@ -573,46 +574,6 @@ async function runSmokeTests(env: Env): Promise<SmokeTestResults> {
 async function testAllAIModels(env: Env): Promise<AIModelHealth[]> {
   const models = [
     // Cloudflare AI Models
-    {
-      provider: 'cloudflare',
-      model: '@cf/meta/llama-3.1-8b-instruct',
-      name: 'Llama 3.1 8B',
-      test: async () => {
-        if (!env.AI) throw new Error('AI not configured')
-        const response = (await (
-          env.AI as {
-            run: (
-              model: string,
-              params: Record<string, unknown>
-            ) => Promise<unknown>
-          }
-        ).run('@cf/meta/llama-3.1-8b-instruct', {
-          prompt: 'Test',
-          max_tokens: 10,
-        })) as Record<string, unknown>
-        if (!response.response) throw new Error('No response')
-      },
-    },
-    {
-      provider: 'cloudflare',
-      model: '@cf/meta/llama-3.2-3b-instruct',
-      name: 'Llama 3.2 3B',
-      test: async () => {
-        if (!env.AI) throw new Error('AI not configured')
-        const response = (await (
-          env.AI as {
-            run: (
-              model: string,
-              params: Record<string, unknown>
-            ) => Promise<unknown>
-          }
-        ).run('@cf/meta/llama-3.2-3b-instruct', {
-          prompt: 'Test',
-          max_tokens: 10,
-        })) as Record<string, unknown>
-        if (!response.response) throw new Error('No response')
-      },
-    },
     {
       provider: 'cloudflare',
       model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',

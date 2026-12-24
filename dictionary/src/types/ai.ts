@@ -18,8 +18,6 @@ export interface AIModelConfig {
 
 export interface CloudflareAIModels {
   TEXT_GENERATION: {
-    LLAMA_3_1_8B: AIModelConfig
-    LLAMA_3_2_3B: AIModelConfig
     LLAMA_3_3_70B: AIModelConfig
   }
   EMBEDDINGS: {

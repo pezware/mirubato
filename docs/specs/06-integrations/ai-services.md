@@ -60,8 +60,7 @@ Strategic integration of AI models for metadata extraction, content generation, 
 
 **Text Models**:
 
-- `@cf/meta/llama-3.1-8b-instruct` - Complex explanations
-- `@cf/meta/llama-3.2-3b-instruct` - Quick responses
+- `@cf/meta/llama-3.3-70b-instruct-fp8-fast` - Definitions, references and quality checks
 - Streaming support for real-time responses
 
 **Embedding Models**:
