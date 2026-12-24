@@ -23,8 +23,8 @@ jobs:
   auto-merge:
     name: Approve and enable auto-merge
     runs-on: ubuntu-latest
-    # The app trusts only this workflow on main, in this environment. The
-    # environment admits only main, so a branch can't act as the app.
+    # The app trusts only this workflow on main. This environment admits only
+    # main too, as a second layer.
     environment: auto-merge
     if: |
       !github.event.pull_request.draft &&

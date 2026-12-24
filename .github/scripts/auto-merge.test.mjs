@@ -121,25 +121,25 @@ test('stops when main does not require the checks', async () => {
   }
 })
 
-test('workflow changes are approved but left for a person to merge', async () => {
+test('workflow changes are left for a person to approve and merge', async () => {
   const many = Array.from({ length: 120 }, (_, i) => `docs/${i}.md`)
   const { api, calls } = github({
     files: [...many, '.github/workflows/ci.yml'],
   })
   await run(event(), api)
-  assert.deepEqual(calls, ['reviews'])
+  assert.deepEqual(calls, [])
 })
 
-test('a push that adds workflow changes turns auto-merge off before approving', async () => {
+test('a push that adds workflow changes turns auto-merge off and is not approved', async () => {
   const { api, calls } = github({
     files: ['.github/workflows/ci.yml'],
     autoMerge: { merge_method: 'squash' },
   })
   await run(event('synchronize'), api)
-  assert.deepEqual(calls, ['disable', 'reviews'])
+  assert.deepEqual(calls, ['disable'])
 })
 
-test('does not approve workflow changes when auto-merge stays on', async () => {
+test('stops with an error when auto-merge stays on', async () => {
   const { api, calls } = github({
     files: ['.github/workflows/ci.yml'],
     autoMerge: { merge_method: 'squash' },

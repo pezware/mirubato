@@ -27,7 +27,7 @@
 
 - **Trigger**: Pull requests to main
 - **Purpose**: Approve pull requests from organization members and Claude Code and turn on auto-merge
-- **Left for a person**: Drafts, forks, other bots, authors outside the organization, and merging changes to `.github/`
+- **Left for a person**: Drafts, forks, other bots, authors outside the organization, and changes to `.github/`
 - **To hold a pull request back**: Keep it a draft, or click "Disable auto-merge"
 - **Needs**: "Allow auto-merge" on, and `CI Success` and `CodeQL` required on main. It stops with an error if they are not required
 
@@ -47,7 +47,7 @@ Configure in Settings → Secrets → Actions:
 - `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`: Pays for the agent review of features (`ci.yml`)
 - `MERGE_APP_CLIENT_ID` (a variable, not a secret): Client ID of the GitHub App that approves and merges (`auto-merge.yml`)
 
-The app has no stored key. Its workload federation policy trusts only `auto-merge.yml` on `main`, for the event `pull_request_target` and the environment `auto-merge`.
+The app has no stored key. Its workload federation policy trusts only `auto-merge.yml` on `main`, for the event `pull_request_target`. The job runs in the environment `auto-merge`, which admits only `main`.
 
 ## Manual Workflow Triggers
 

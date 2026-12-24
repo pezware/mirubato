@@ -54,7 +54,9 @@ export async function run(event, api) {
   // push can add workflow changes after auto-merge is on, so those turn it off.
   if (await changesWorkflows()) {
     await disableAutoMerge()
-  } else if (action !== 'synchronize') {
+    return
+  }
+  if (action !== 'synchronize') {
     const { data, status } = await api('POST', '/graphql', {
       query: ENABLE,
       variables: { id: pr.node_id, sha },
@@ -97,7 +99,8 @@ export async function run(event, api) {
     console.log('Auto-merge is off.')
   }
 
-  // The workflows decide what "green" means, so a person merges those.
+  // The workflows decide what "green" means, so a person approves and merges
+  // those. The app's approval would let the author merge them alone.
   async function changesWorkflows() {
     for (let page = 1; ; page++) {
       const files = await call(
@@ -110,7 +113,7 @@ export async function run(event, api) {
         )
       )
       if (found) {
-        console.log('This changes .github, so a person has to merge it.')
+        console.log('This changes .github, so a person has to approve it.')
         return true
       }
       if (files.length < 100) return false
