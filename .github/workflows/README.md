@@ -30,6 +30,7 @@
 - **Left for a person**: Drafts, forks, other bots, authors outside the organization, and changes to `.github/`
 - **To hold a pull request back**: Keep it a draft, or click "Disable auto-merge"
 - **Needs**: "Allow auto-merge" on, and `CI Success` and `CodeQL` required on main. It stops with an error if they are not required
+- **Also needs**: A policy in Settings → Actions → Policies that allows the event `pull_request_target` for this file. GitHub blocks that event in public repositories by default, and the run then ends as "Startup failure" without any logs
 
 ## Security Notes
 
