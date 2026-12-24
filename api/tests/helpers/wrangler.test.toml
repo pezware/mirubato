@@ -1,0 +1,8 @@
+# Empty in-memory D1 for tests, see testDb.ts
+name = "mirubato-api-tests"
+compatibility_date = "2024-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tests"
+database_id = "tests"

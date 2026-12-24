@@ -106,7 +106,8 @@ Fixed issue where repertoire deletions and dissociations made offline weren't sy
 - `SYNC_REQUEST` → queries D1 `sync_data` for `entity_type='logbook_entry'` updated since `lastSyncTime` (default 7 days) → sends `BULK_SYNC`
 - `ENTRY_*` and `PIECE_*`:
   - Validates/sanitizes via Zod (`schemas.ts`) → lowercases enums, unifies `goalIds`→`goal_ids`, parses timestamps
-  - Persists to D1 `sync_data` with `INSERT ... ON CONFLICT ... DO UPDATE` (entity-unique), increments version, sets `deleted_at` for deletes
+  - Persists to D1 `sync_data` by the rules below, increments version, sets `deleted_at` for deletes
+  - Answers a change that lost with the stored copy, and doesn't broadcast it
   - Broadcasts to other clients of same user
 
 **Protocol types**: `sync-worker/src/schemas.ts` (Zod schemas) and client-side `SyncEvent` in `webSocketSync.ts`
@@ -118,14 +119,18 @@ Fixed issue where repertoire deletions and dissociations made offline weren't sy
 - **POST /api/sync/pull**: Returns all non-deleted sync_data (logbook entries + goals) with light normalization on the way out
 - **POST /api/sync/push**: Main write path used by the frontend stores
   - Transforms input: lowercases enums, unifies `goalIds`→`goal_ids`, adds `user_id`, normalizes `scoreId` and piece `id` with `generateNormalizedScoreId`
-  - Computes checksum (`SHA-256`) and upserts via `DatabaseHelpers.upsertSyncData` (prevents duplicates)
+  - Saves through `saveSyncRecords`, and lists the copies that lost in `rejected`
   - Uses optional `X-Idempotency-Key` to make writes idempotent (`api/src/utils/idempotency.ts`)
 - **POST /api/sync/batch**, **GET /api/sync/status**: Additional batch/status utilities
 
-### DB helpers: `api/src/utils/database.ts`
+### Which copy wins: `packages/utils/src/syncRules.ts`
 
-- `upsertSyncData`: Content-duplicate detection by (user_id, entity_type, checksum) plus entity-uniqueness by (user_id, entity_type, entity_id)
-- Uses non-unique index on checksum for detection and a unique index on the entity triple (see migration)
+The api (`api/src/utils/syncStore.ts`) and the sync worker both use `decideSync`:
+
+- The later edit time (`updatedAt`) wins, whatever arrives last
+- Only an edit made after a deletion restores the record. A deletion loses to an edit more than 5 minutes newer
+- An edit time more than a minute ahead of the server is replaced by the time of arrival, and `clockFixes` in the stored data remembers the one that was sent
+- Unchanged records are not written. A write only succeeds if the row is still what the decision was based on (`version`, `deleted_at`)
 - Soft delete sets `deleted_at`
 
 **Schema backing**: See migration `api/migrations/0008_duplicate_prevention.sql`
@@ -159,7 +164,6 @@ Fixed issue where repertoire deletions and dissociations made offline weren't sy
 ### Server-side (authoritative):
 
 - **Entity uniqueness**: Unique index on (user_id, entity_type, entity_id) ensures a single row per entity
-- **Content duplicate avoidance**: `upsertSyncData` checks existing rows by checksum for the same user/type; if the content already exists under a different entity_id, returns `action: 'duplicate_prevented'` rather than inserting
 - **Idempotency**: `X-Idempotency-Key` stores request/response in `idempotency_keys` to safely replay without duplicating
 
 ### Client-side (logbook):

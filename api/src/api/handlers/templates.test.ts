@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { Hono } from 'hono'
 import type { D1Database, KVNamespace } from '@cloudflare/workers-types'
 import { templatesHandler } from './templates'
+import type { SyncRecord } from '../../utils/syncStore'
 import type { Env } from '../../index'
 import type { Variables } from '../middleware'
 
@@ -77,24 +78,12 @@ const createPlanOccurrenceRecord = () => ({
   deletedAt: null,
 })
 
-const { mockDbHelpersInstance, mockDatabaseHelpers, mockCalculateChecksum } =
-  vi.hoisted(() => {
-    const mockDbHelpersInstance = {
-      upsertSyncData: vi.fn(),
-    }
+const { mockSaveSyncRecords } = vi.hoisted(() => ({
+  mockSaveSyncRecords: vi.fn(),
+}))
 
-    return {
-      mockDbHelpersInstance,
-      mockDatabaseHelpers: vi.fn(function () {
-        return mockDbHelpersInstance
-      }),
-      mockCalculateChecksum: vi.fn().mockResolvedValue('checksum'),
-    }
-  })
-
-vi.mock('../../utils/database', () => ({
-  DatabaseHelpers: mockDatabaseHelpers,
-  calculateChecksum: mockCalculateChecksum,
+vi.mock('../../utils/syncStore', () => ({
+  saveSyncRecords: mockSaveSyncRecords,
 }))
 
 vi.mock('../middleware', () => ({
@@ -140,13 +129,7 @@ describe('templatesHandler', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    mockDbHelpersInstance.upsertSyncData.mockReset()
-    mockDbHelpersInstance.upsertSyncData.mockResolvedValue({
-      id: 'sync-id',
-      entity_id: 'entity-id',
-      action: 'created',
-    })
-    mockCalculateChecksum.mockResolvedValue('checksum')
+    mockSaveSyncRecords.mockResolvedValue([])
     templateFromDb = createTemplateRecord()
     planOccurrencesFromDb = []
 
@@ -196,8 +179,9 @@ describe('templatesHandler', () => {
       (payload?.plan?.metadata as Record<string, unknown>)?.adoptedFrom
     ).toBe(templateFromDb.id)
 
-    const savedPlan = mockDbHelpersInstance.upsertSyncData.mock.calls[0][0]
-      .data as { sourceTemplateId?: string }
+    const savedPlan = mockSaveSyncRecords.mock.calls[0][2][0].data as {
+      sourceTemplateId?: string
+    }
     expect(savedPlan.sourceTemplateId).toBe(templateFromDb.id)
   })
 
@@ -246,11 +230,11 @@ describe('templatesHandler', () => {
       },
     ])
 
-    const occurrenceCall = mockDbHelpersInstance.upsertSyncData.mock.calls.find(
-      call => call[0].entityType === 'plan_occurrence'
-    )
+    const occurrenceCall = (
+      mockSaveSyncRecords.mock.calls[0][2] as SyncRecord[]
+    ).find(record => record.entityType === 'plan_occurrence')
 
-    expect(occurrenceCall?.[0].data.segments).toEqual(
+    expect(occurrenceCall?.data.segments).toEqual(
       payload.occurrences[0].segments
     )
   })

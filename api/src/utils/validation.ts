@@ -252,7 +252,7 @@ export const schemas = {
       'plan_template',
       'user_preferences',
     ]),
-    data: z.unknown(), // Allow any data structure since sync_data is flexible
+    data: z.record(z.string(), z.unknown()), // Any fields, as sync_data is flexible
     checksum: z.string(),
     version: z.number().int().positive(),
   }),

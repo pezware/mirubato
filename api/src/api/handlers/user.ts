@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { Env } from '../../index'
 import { authMiddleware, validateBody, type Variables } from '../middleware'
 import { DatabaseHelpers } from '../../utils/database'
+import { saveSyncRecords } from '../../utils/syncStore'
 import { schemas } from '../../utils/validation'
 import { NotFoundError, InternalError } from '@mirubato/workers-utils'
 
@@ -83,17 +84,12 @@ userHandler.put(
   async c => {
     const userId = c.get('userId') as string
     const preferences = c.get('validatedBody') as Record<string, unknown>
-    const db = new DatabaseHelpers(c.env.DB)
 
     try {
       // Store preferences in sync_data as a special entity
-      await db.upsertSyncData({
-        userId,
-        entityType: 'user_preferences',
-        entityId: userId,
-        data: preferences,
-        checksum: await calculateChecksum(preferences),
-      })
+      await saveSyncRecords(c.env.DB, userId, [
+        { entityType: 'user_preferences', entityId: userId, data: preferences },
+      ])
 
       return c.json({
         success: true,
@@ -147,4 +143,3 @@ userHandler.delete('/me', async c => {
 
 // Import necessary functions
 import { setCookie } from 'hono/cookie'
-import { calculateChecksum } from '../../utils/database'
