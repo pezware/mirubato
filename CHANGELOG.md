@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- Music dictionary in the Toolbox. Old `/dictionary` links open the Toolbox
+
 ## [1.8.0] - 2025-11-27 (Public Preview)
 
 ### Added

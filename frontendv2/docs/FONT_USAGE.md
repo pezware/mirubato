@@ -31,12 +31,6 @@ The `font-mono` class is intentionally used in specific components for technical
 - **Purpose**: Display tempo/BPM values
 - **Rationale**: Prevents layout shift when tempo values change (e.g., 60 → 120 BPM)
 
-### 3. IPA Pronunciation (DictionaryTerm.tsx)
-
-- **Location**: Line 237
-- **Purpose**: Display International Phonetic Alphabet notation
-- **Rationale**: Standard practice for phonetic transcription, ensures proper alignment of phonetic symbols
-
 ## Implementation Status
 
 ✅ All musical content (score titles, composers) correctly use Noto Serif

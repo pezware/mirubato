@@ -164,9 +164,11 @@ function App() {
                   <Route path="/about" element={<About />} />
                   <Route path="/profile" element={<Profile />} />
 
-                  {/* Dictionary SEO routes */}
-                  <Route path="/dictionary/:lang/:term" element={<Toolbox />} />
-                  <Route path="/dictionary" element={<Toolbox />} />
+                  {/* The dictionary is gone; keep old links working */}
+                  <Route
+                    path="/dictionary/*"
+                    element={<Navigate to="/toolbox" replace />}
+                  />
 
                   {/* Protected routes (but work for anonymous users too) */}
                   <Route
