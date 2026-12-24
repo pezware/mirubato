@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo } from 'react'
-import { useParams } from 'react-router-dom'
 import {
   Play,
   Pause,
@@ -9,7 +8,6 @@ import {
   Music,
   ListChecks,
   Circle,
-  Book,
   Save,
   CloudOff,
   Cloud,
@@ -30,7 +28,6 @@ import AppLayout from '../components/layout/AppLayout'
 import { Tabs, Button, Modal, Input } from '../components/ui'
 import PracticeCounter from '../components/practice-counter'
 import { CircleOfFifths } from '../components/circle-of-fifths'
-import Dictionary from '../components/dictionary/Dictionary'
 import TimerEntry from '../components/TimerEntry'
 import ManualEntryForm from '../components/ManualEntryForm'
 // Auto-logging removed for metronome per issue #469
@@ -46,7 +43,6 @@ type PatternState = {
 
 const Toolbox: React.FC = () => {
   const { t } = useTranslation(['toolbox', 'common', 'ui'])
-  const { lang, term } = useParams<{ lang?: string; term?: string }>()
   const { settings, updateSettings, saveCurrentPattern } =
     useMetronomeSettings()
   const {
@@ -167,14 +163,6 @@ const Toolbox: React.FC = () => {
 
   // Get metronome instance
   const metronome = getPatternMetronome()
-
-  // Auto-switch to dictionary tab when on dictionary SEO URLs
-  useEffect(() => {
-    if (lang && term) {
-      // We're on a dictionary SEO URL, switch to dictionary tab
-      setActiveTab('dictionary')
-    }
-  }, [lang, term])
 
   // Sync beats input value when settings change (e.g., from pattern loading)
   useEffect(() => {
@@ -658,11 +646,6 @@ const Toolbox: React.FC = () => {
               id: 'circle-of-fifths',
               label: t('tabs.circleOfFifths'),
               icon: <Circle size={20} />,
-            },
-            {
-              id: 'dictionary',
-              label: t('tabs.dictionary'),
-              icon: <Book size={20} />,
             },
           ]}
           activeTab={activeTab}
@@ -1226,9 +1209,6 @@ const Toolbox: React.FC = () => {
             <CircleOfFifths />
           </div>
         )}
-
-        {/* Dictionary Tab */}
-        {activeTab === 'dictionary' && <Dictionary />}
       </div>
 
       {/* Timer Modal */}
