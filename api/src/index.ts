@@ -250,6 +250,7 @@ app.onError((err, c) => {
 
   // The errors that handlers throw on purpose, such as "not found"
   if (err instanceof WorkerError) {
+    if (err.statusCode >= 500) console.error('Request failed:', err)
     return c.json(
       {
         success: false,

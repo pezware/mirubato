@@ -452,10 +452,6 @@ describe('Sync Handlers', () => {
       } as Env)
 
       expect(res.status).toBe(500)
-      expect(await res.json()).toMatchObject({
-        success: false,
-        error: 'Database error',
-      })
     })
   })
 

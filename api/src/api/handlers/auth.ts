@@ -170,6 +170,11 @@ authHandler.post(
         `https://oauth2.googleapis.com/tokeninfo?id_token=${credential}`
       )
 
+      // Google itself is failing, which says nothing about the credential
+      if (tokenInfoResponse.status === 429 || tokenInfoResponse.status >= 500) {
+        throw new Error(`Google tokeninfo answered ${tokenInfoResponse.status}`)
+      }
+
       if (!tokenInfoResponse.ok) {
         throw new AuthenticationError('Invalid credentials')
       }

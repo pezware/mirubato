@@ -1,5 +1,6 @@
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -15,9 +16,8 @@ const { webcrypto } =
   await vi.importActual<typeof import('node:crypto')>('node:crypto')
 
 const { app } = await import('../../src/index')
-const { generateAccessToken, generateMagicLinkToken } = await import(
-  '../../src/utils/auth'
-)
+const { generateAccessToken, generateMagicLinkToken, generateRefreshToken } =
+  await import('../../src/utils/auth')
 const { saveSyncRecords } = await import('../../src/utils/syncStore')
 
 const OTHER_USER_ID = 'user-2'
@@ -137,9 +137,76 @@ describe('error responses of the whole app', () => {
     expect(body.error).toBe('Failed to sign in')
   })
 
+  describe('signing in with Google', () => {
+    afterEach(() => vi.unstubAllGlobals())
+
+    it.each([
+      [400, 401, 'Invalid credentials'],
+      [503, 500, 'Failed to sign in'],
+      [429, 500, 'Failed to sign in'],
+    ])(
+      'when Google answers %i, answers %i',
+      async (googleStatus, expected, message) => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async () => new Response('{}', { status: googleStatus }))
+        )
+        const { status, body } = await request('POST', '/api/auth/google', {
+          credential: 'credential',
+        })
+
+        expect(status).toBe(expected)
+        expect(body.error).toBe(message)
+      }
+    )
+  })
+
+  describe('refreshing a sign-in', () => {
+    const refresh = async (refreshToken: string, bindings: Env = env) =>
+      (
+        await app.request(
+          '/api/auth/refresh',
+          {
+            method: 'POST',
+            headers: { Cookie: `refresh-token=${refreshToken}` },
+          },
+          bindings
+        )
+      ).status
+
+    it('answers 200, 401 or 500 by what went wrong', async () => {
+      const good = await generateRefreshToken(TEST_USER_ID, JWT_SECRET)
+      const deleted = await generateRefreshToken('deleted-user', JWT_SECRET)
+
+      expect(await refresh(good)).toBe(200)
+      expect(await refresh('not-a-token')).toBe(401)
+      expect(await refresh(deleted)).toBe(401)
+      expect(await refresh(good, brokenDb())).toBe(500)
+    })
+  })
+
+  it('logs a fault that a handler turned into an answer', async () => {
+    const { status } = await request(
+      'GET',
+      '/api/sync/status',
+      undefined,
+      brokenDb()
+    )
+
+    expect(status).toBe(500)
+    expect(
+      JSON.stringify(vi.mocked(console.error).mock.calls.map(String))
+    ).toContain('secret database detail')
+  })
+
   it('keeps the details of an unexpected fault out of the answer', async () => {
-    for (const path of ['/api/user/me', '/health', '/readyz']) {
-      const { status, body } = await request('GET', path, undefined, brokenDb())
+    for (const [method, path, payload] of [
+      ['GET', '/api/user/me'],
+      ['GET', '/health'],
+      ['GET', '/readyz'],
+      ['POST', '/api/sync/push', { changes: {} }],
+    ] as const) {
+      const { status, body } = await request(method, path, payload, brokenDb())
 
       expect(status, path).toBeGreaterThanOrEqual(500)
       expect(JSON.stringify(body), path).not.toContain('database detail')
@@ -160,13 +227,20 @@ describe('error responses of the whole app', () => {
 
   describe('adopting a template', () => {
     const now = '2026-01-01T10:00:00.000Z'
+    // Adopting still writes to the template after it has answered, so a test
+    // must not share its template with the next one
+    let templateId: string
+    let count = 0
+    beforeEach(() => {
+      templateId = `template-${++count}`
+    })
     const saveTemplate = (visibility: string, sourcePlanId?: string) =>
       saveSyncRecords(database.db, OTHER_USER_ID, [
         {
           entityType: 'plan_template',
-          entityId: 'template-1',
+          entityId: templateId,
           data: {
-            id: 'template-1',
+            id: templateId,
             authorId: OTHER_USER_ID,
             title: 'Warm-up',
             type: 'custom',
@@ -179,8 +253,7 @@ describe('error responses of the whole app', () => {
           },
         },
       ])
-    const adopt = () =>
-      request('POST', '/api/templates/adopt', { templateId: 'template-1' })
+    const adopt = () => request('POST', '/api/templates/adopt', { templateId })
 
     it('refuses the private template of someone else', async () => {
       await saveTemplate('private')
@@ -202,25 +275,38 @@ describe('error responses of the whole app', () => {
       expect((await adopt()).status).toBe(200)
     })
 
-    it("does not copy sessions from a plan that isn't the author's", async () => {
-      await saveSyncRecords(database.db, TEST_USER_ID, [
+    const saveSession = (userId: string) =>
+      saveSyncRecords(database.db, userId, [
         {
           entityType: 'plan_occurrence',
           entityId: 'occurrence-1',
           data: {
             id: 'occurrence-1',
-            planId: 'plan-of-user-1',
-            segments: [{ label: 'Private session' }],
+            planId: 'plan-1',
+            segments: [{ label: 'Long tones' }],
             status: 'scheduled',
             createdAt: now,
             updatedAt: now,
           },
         },
       ])
-      await saveTemplate('public', 'plan-of-user-1')
 
-      const { body } = await adopt()
-      expect(JSON.stringify(body)).not.toContain('Private session')
+    it("copies the sessions of the author's plan", async () => {
+      await saveSession(OTHER_USER_ID)
+      await saveTemplate('public', 'plan-1')
+
+      const { status, body } = await adopt()
+      expect(status).toBe(200)
+      expect(JSON.stringify(body)).toContain('Long tones')
+    })
+
+    it("does not copy sessions from a plan that isn't the author's", async () => {
+      await saveSession(TEST_USER_ID)
+      await saveTemplate('public', 'plan-1')
+
+      const { status, body } = await adopt()
+      expect(status).toBe(200)
+      expect(JSON.stringify(body)).not.toContain('Long tones')
     })
   })
 })

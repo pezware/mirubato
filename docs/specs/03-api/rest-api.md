@@ -80,7 +80,7 @@ Note: There are no REST endpoints for logbook CRUD; log data is managed via Sync
 ## Response Conventions
 
 - Responses may be raw objects or `{ success, ... }` depending on endpoint (see OpenAPI).
-- Errors are `{ success: false, error, code }`, where `code` repeats the HTTP status: 400, 401, 404 or 429 for a request that was refused, 500 for a fault on the server.
+- Most errors are `{ success: false, error, code }`, where `code` repeats the HTTP status: 400, 401, 404 or 429 for a request that was refused, 500 for a fault on the server. Some endpoints leave out `success` or `code`, so rely on the HTTP status.
 - For exact schemas, use `/openapi.json` or see `api/src/api/openapi.ts`.
 
 ## Operational Limits
