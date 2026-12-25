@@ -76,6 +76,7 @@
       "unreadable": "No se puede leer este archivo.",
       "notOurs": "Este archivo no se exportó desde Mirubato.",
       "tooNew": "Este archivo es de una versión más reciente de Mirubato. Recarga la página e inténtalo de nuevo."
-    }
+    },
+    "skipped": "Registros de este archivo que no se pueden leer y se omitirán: {{number}}"
   }
 }

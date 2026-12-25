@@ -76,6 +76,7 @@
       "unreadable": "Ce fichier est illisible.",
       "notOurs": "Ce fichier n'a pas été exporté depuis Mirubato.",
       "tooNew": "Ce fichier vient d'une version plus récente de Mirubato. Rechargez la page et réessayez."
-    }
+    },
+    "skipped": "Éléments de ce fichier illisibles, qui seront ignorés : {{number}}"
   }
 }

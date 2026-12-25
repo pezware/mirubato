@@ -76,6 +76,7 @@
       "unreadable": "無法讀取此檔案。",
       "notOurs": "此檔案不是從 Mirubato 匯出的。",
       "tooNew": "此檔案來自較新版本的 Mirubato，請重新整理頁面後再試一次。"
-    }
+    },
+    "skipped": "此檔案中無法讀取、將略過的記錄數：{{number}}"
   }
 }

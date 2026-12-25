@@ -26,6 +26,7 @@ interface Account {
   plans: Record<string, PracticePlan>
   occurrences: Record<string, PlanOccurrence>
   pieces: Record<string, RepertoireItem>
+  goals: Array<{ id: string; title: string }>
 }
 
 /** What the server has stored, by account. */
@@ -48,6 +49,7 @@ const account = () => {
     plans: {},
     occurrences: {},
     pieces: {},
+    goals: [],
   })
 }
 
@@ -67,7 +69,13 @@ const present = <T extends Stored>(records: Record<string, T>) =>
   Object.values(records).filter(({ deletedAt }) => !deletedAt)
 
 const post = async (url: string, body: unknown) => {
-  const { entries, plans, occurrences, pieces } = account()
+  const { entries, plans, occurrences, pieces, goals } = account()
+  if (url === '/api/goals') {
+    const { title } = body as { title: string }
+    refuse([title])
+    goals.push({ id: `server-${title}`, title })
+    return { data: goals.at(-1) }
+  }
   if (url === '/api/repertoire') {
     const piece = body as RepertoireItem
     refuse([piece.scoreId])
@@ -243,7 +251,7 @@ describe('all data in a file', () => {
     vi.mocked(apiClient.get).mockImplementation((async (url: string) =>
       url === '/api/repertoire'
         ? { data: { items: Object.values(account().pieces) } }
-        : { data: { goals: [] } }) as never)
+        : { data: { goals: [...account().goals] } }) as never)
     useNewDevice()
   })
 
@@ -299,6 +307,11 @@ describe('all data in a file', () => {
     await fill()
     const exported = throughFile(await collectData())
     useNewDevice()
+    await signIn('anna')
+    await pieces().syncLocalData()
+    reload()
+    localStorage.removeItem('auth-token')
+    localStorage.removeItem('mirubato:user')
     await importData(exported)
     reload()
     await signIn('ben')
@@ -309,6 +322,9 @@ describe('all data in a file', () => {
     expect(Object.keys(server.ben.entries)).toHaveLength(1)
     expect(Object.keys(server.ben.plans)).toHaveLength(1)
     expect(Object.keys(server.ben.pieces)).toHaveLength(1)
+    expect(server.ben.goals).toHaveLength(1)
+    expect(server.anna.goals).toEqual([])
+    expect(localStorage.getItem('mirubato:unsent:piece-goals:anna')).toBeNull()
   })
 
   it.each([
@@ -490,6 +506,28 @@ describe('all data in a file', () => {
     expect(pieces().goals.size).toBe(1)
   })
 
+  it('keeps imported goals until the server has them', async () => {
+    await fill()
+    const exported = throughFile(await collectData())
+    useNewDevice()
+    await signIn('anna')
+    refusedId = 'Scales'
+    expect(await importData(exported)).toBe(false)
+    await pieces().loadGoals()
+    await wait()
+    expect(pieces().goals.size).toBe(1)
+    expect(server.anna.goals).toEqual([])
+
+    refusedId = null
+    await pieces().syncLocalData()
+    expect(server.anna.goals).toMatchObject([{ title: 'Scales' }])
+    await pieces().syncLocalData()
+    expect(server.anna.goals).toHaveLength(1)
+    await pieces().loadGoals()
+    await wait()
+    expect(pieces().goals.size).toBe(1)
+  })
+
   it('gives the records to the account that imports them', async () => {
     await fill()
     const exported = throughFile(await collectData())
@@ -549,6 +587,7 @@ describe('all data in a file', () => {
     ['unreadable', 'not json'],
     ['notOurs', '{"name":"package"}'],
     ['notOurs', '[]'],
+    ['notOurs', '{"version":"new","exportDate":"2026-01-01"}'],
     ['tooNew', '{"version":"3.0","exportDate":"2026-01-01"}'],
   ])('refuses a file: %s', (problem, text) => {
     expect(() => parseExport(text)).toThrow(problem)
@@ -594,6 +633,7 @@ describe('all data in a file', () => {
       })
     )
     expect(file.profile.email).toBeUndefined()
+    expect(file.skipped).toBe(5)
     await signIn('ben')
     expect(await importData(file)).toBe(true)
 

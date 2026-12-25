@@ -8,6 +8,7 @@ import {
   ImportFileError,
   parseExport,
   type DataExport,
+  type ExportFile,
   type ImportProblem,
 } from '../../utils/dataTransfer'
 import { showToast } from '../../utils/toastManager'
@@ -31,7 +32,7 @@ export function DataTransfer() {
   const [open, setOpen] = useState<'export' | 'import' | null>(null)
   const [isBusy, setIsBusy] = useState(false)
   const [fileName, setFileName] = useState<string | null>(null)
-  const [data, setData] = useState<DataExport | null>(null)
+  const [data, setData] = useState<ExportFile | null>(null)
   const [problem, setProblem] = useState<ImportProblem | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -217,6 +218,13 @@ export function DataTransfer() {
                   </div>
                 ))}
               </dl>
+            )}
+
+            {data !== null && data.skipped > 0 && (
+              <p role="alert" className="text-sm text-red-700">
+                <AlertTriangle className="h-4 w-4 inline mr-1" />
+                {t('privacy:import.skipped', { number: data.skipped })}
+              </p>
             )}
           </div>
         </ModalBody>

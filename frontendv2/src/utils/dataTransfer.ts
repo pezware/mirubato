@@ -13,7 +13,7 @@ import { normalizeToIsoString, useLogbookStore } from '../stores/logbookStore'
 import { readSynced, readUserId } from '../stores/logbookSyncState'
 import { hasUnsentPieces, importPieces } from '../stores/pieceSync'
 import { usePlanningStore } from '../stores/planningStore'
-import { useRepertoireStore } from '../stores/repertoireStore'
+import { hasUnsentGoals, useRepertoireStore } from '../stores/repertoireStore'
 import {
   isPresetOf,
   type LocalPresets,
@@ -363,8 +363,13 @@ const fileSchema = z.object({
   preferences: record.catch({}),
 })
 
+export interface ExportFile extends DataExport {
+  /** How many records in it could not be read. */
+  skipped: number
+}
+
 /** Reads a file, without the records in it that the app could not use. */
-export function parseExport(content: string): DataExport {
+export function parseExport(content: string): ExportFile {
   let file: unknown
   try {
     file = JSON.parse(content)
@@ -373,7 +378,9 @@ export function parseExport(content: string): DataExport {
   }
   const { data } = fileSchema.safeParse(file)
   if (!data) throw new ImportFileError('notOurs')
-  if (Number.parseInt(data.version, 10) > NEWEST_READABLE) {
+  const version = Number.parseInt(data.version, 10)
+  if (Number.isNaN(version)) throw new ImportFileError('notOurs')
+  if (version > NEWEST_READABLE) {
     throw new ImportFileError('tooNew')
   }
 
@@ -387,11 +394,20 @@ export function parseExport(content: string): DataExport {
       return [[id, rest]]
     }
   )
+  const lengthOf = (value: unknown) => (Array.isArray(value) ? value.length : 0)
+  const read: Record<string, unknown> = data
+  const skipped = Object.entries(file as object).reduce(
+    (sum, [key, value]) =>
+      key in read ? sum + lengthOf(value) - lengthOf(read[key]) : sum,
+    0
+  )
+
   // The schema covers what the app relies on, not every field of the types
   return {
     ...data,
     metronomePresets: Object.fromEntries(presets),
-  } as unknown as DataExport
+    skipped,
+  } as unknown as ExportFile
 }
 
 const union = (present: string[], added: string[]) => [
@@ -451,11 +467,7 @@ function importSettings(data: DataExport): void {
 export async function importData(data: DataExport): Promise<boolean | null> {
   const checkAccount = keepAccount()
   importSettings(data)
-  addMissing(KEYS.pieceGoals, data.repertoireGoals)
-  const goals = readList<PieceGoal>(KEYS.pieceGoals)
-  useRepertoireStore.setState({
-    goals: new Map(goals.map(goal => [goal.id, goal])),
-  })
+  useRepertoireStore.getState().importGoals(data.repertoireGoals)
 
   const logbook = useLogbookStore.getState()
   await logbook.importEntries(data.logbook)
@@ -477,6 +489,7 @@ export async function importData(data: DataExport): Promise<boolean | null> {
     return (
       failed === 0 &&
       !hasUnsentPieces() &&
+      !hasUnsentGoals() &&
       !usePlanningStore.getState().hasUnsentPlans()
     )
   } catch (error) {

@@ -99,6 +99,8 @@ interface RepertoireStore {
   // Actions
   loadRepertoire: () => Promise<void>
   loadGoals: () => Promise<void>
+  /** Adds goals from a file. Those that are here already stay as they are. */
+  importGoals: (goals: Goal[]) => void
   addToRepertoire: (
     scoreId: string,
     status?: keyof RepertoireStatus
@@ -176,28 +178,47 @@ const SORT_PREFERENCE_KEY = 'mirubato:repertoire:sortPreference'
 const signedInId = () =>
   useAuthStore.getState().isAuthenticated ? readUserId() : null
 
-const goalsOfOthers = unsentChanges<Goal>('piece-goals')
+/** Goals that their account may lack. */
+const unsentGoals = unsentChanges<Goal>('piece-goals')
+
+/** Whether the server lacks goals of the current account. */
+export const hasUnsentGoals = () => unsentGoals.list(readUserId()).length > 0
 
 /** Goals name no owner, so they change over together with the pieces. */
 function takeGoalsFor(userId: string): Map<string, Goal> | null {
+  // Imported while signed out, so they belong to whoever signs in next
+  const waiting = unsentGoals.list(null)
+  unsentGoals.add(userId, waiting)
+  unsentGoals.remove(null, waiting)
+
   const previousId = previousOwner()
   if (previousId === null || previousId === userId) return null
   const stored = localStorage.getItem(GOALS_KEY) ?? '[]'
-  goalsOfOthers.add(previousId, parseJsonSafely<Goal[]>(stored) ?? [])
-  const own = goalsOfOthers.list(userId)
+  const isWaiting = new Set(waiting.map(({ id }) => id))
+  unsentGoals.add(
+    previousId,
+    (parseJsonSafely<Goal[]>(stored) ?? []).filter(
+      ({ id }) => !isWaiting.has(id)
+    )
+  )
+  const own = unsentGoals.list(userId)
   localStorage.setItem(GOALS_KEY, JSON.stringify(own))
-  goalsOfOthers.remove(userId, own)
   return new Map(own.map(goal => [goal.id, goal]))
 }
 
 /** Pieces don't wait for goals, so a failure here is only noted in the log. */
-async function sendLocalGoals(goals: Goal[]): Promise<void> {
+async function sendLocalGoals(userId: string, goals: Goal[]): Promise<void> {
   if (goals.length === 0) return
   try {
     const { goals: serverGoals } = await goalsApi.list()
     const keyOf = (goal: Goal) => `${goal.title}-${goal.scoreId || 'no-score'}`
     const known = new Set(serverGoals.map(keyOf))
-    for (const goal of goals.filter(goal => !known.has(keyOf(goal)))) {
+    for (const goal of goals) {
+      if (readUserId() !== userId) return
+      if (known.has(keyOf(goal))) {
+        unsentGoals.remove(userId, [goal])
+        continue
+      }
       const { title, description, type, targetValue, targetDate } = goal
       const { scoreId, milestones } = goal
       await goalsApi.create({
@@ -209,6 +230,7 @@ async function sendLocalGoals(goals: Goal[]): Promise<void> {
         scoreId,
         milestones,
       })
+      unsentGoals.remove(userId, [goal])
     }
   } catch (error) {
     console.warn('Could not send goals yet:', error)
@@ -775,10 +797,16 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
             serverGoals.forEach(goal => {
               newGoalsMap.set(goal.id, goal)
             })
+            for (const goal of unsentGoals.list(readUserId())) {
+              newGoalsMap.set(goal.id, goal)
+            }
             set({ goals: newGoalsMap })
 
             // Update localStorage
-            localStorage.setItem(GOALS_KEY, JSON.stringify(serverGoals))
+            localStorage.setItem(
+              GOALS_KEY,
+              JSON.stringify([...newGoalsMap.values()])
+            )
           })
           .catch(err => {
             console.warn('Background goals sync failed:', err)
@@ -793,6 +821,20 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
         goalsLoading: false,
       })
     }
+  },
+
+  importGoals: imported => {
+    const stored = localStorage.getItem(GOALS_KEY) ?? '[]'
+    const goals = new Map(
+      (parseJsonSafely<Goal[]>(stored) ?? []).map(goal => [goal.id, goal])
+    )
+    const added = imported.filter(({ id }) => !goals.has(id))
+    for (const goal of added) goals.set(goal.id, goal)
+    if (!unsentGoals.add(readUserId(), added)) {
+      throw new Error('No room for the goals')
+    }
+    localStorage.setItem(GOALS_KEY, JSON.stringify([...goals.values()]))
+    set({ goals })
   },
 
   // Create goal
@@ -1016,7 +1058,9 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
       const wasLocalMode = get().isLocalMode
       writePieces(pieces)
       set({ repertoire: pieces, isLocalMode: false })
-      if (wasLocalMode) await sendLocalGoals(Array.from(get().goals.values()))
+      const toSend = new Map(wasLocalMode ? get().goals : [])
+      for (const goal of unsentGoals.list(userId)) toSend.set(goal.id, goal)
+      await sendLocalGoals(userId, [...toSend.values()])
     }
     const promise = sync().finally(() => {
       if (syncing?.promise === promise) syncing = null
