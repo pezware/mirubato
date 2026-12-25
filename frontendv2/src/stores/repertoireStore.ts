@@ -20,12 +20,14 @@ import {
   notePieceAdded,
   notePieceChanged,
   notePieceRemoved,
+  previousOwner,
   readPieces,
   syncPieces,
   takePiecesFor,
   toPieceInput,
   writePieces,
 } from './pieceSync'
+import { unsentChanges } from './unsentChanges'
 import { getWebSocketSync, type SyncEvent } from '@/services/webSocketSync'
 import { localEventBus } from '@/services/localEventBus'
 import { getErrorMessage, parseJsonSafely } from '@/utils/typeGuards'
@@ -174,6 +176,20 @@ const SORT_PREFERENCE_KEY = 'mirubato:repertoire:sortPreference'
 const signedInId = () =>
   useAuthStore.getState().isAuthenticated ? readUserId() : null
 
+const goalsOfOthers = unsentChanges<Goal>('piece-goals')
+
+/** Goals name no owner, so they change over together with the pieces. */
+function takeGoalsFor(userId: string): Map<string, Goal> | null {
+  const previousId = previousOwner()
+  if (previousId === null || previousId === userId) return null
+  const stored = localStorage.getItem(GOALS_KEY) ?? '[]'
+  goalsOfOthers.add(previousId, parseJsonSafely<Goal[]>(stored) ?? [])
+  const own = goalsOfOthers.list(userId)
+  localStorage.setItem(GOALS_KEY, JSON.stringify(own))
+  goalsOfOthers.remove(userId, own)
+  return new Map(own.map(goal => [goal.id, goal]))
+}
+
 /** Pieces don't wait for goals, so a failure here is only noted in the log. */
 async function sendLocalGoals(goals: Goal[]): Promise<void> {
   if (goals.length === 0) return
@@ -290,7 +306,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
 
       // Adding it again would replace its status and notes
       if (repertoire.has(normalizedId)) {
-        showToast('Already in your pieces', 'info')
+        showToast(i18n.t('repertoire:alreadyAdded'), 'info')
         return
       }
 
@@ -993,7 +1009,8 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
     if (syncing?.userId === userId) return syncing.promise
 
     const sync = async () => {
-      set({ repertoire: takePiecesFor(userId) })
+      const goals = takeGoalsFor(userId) ?? get().goals
+      set({ goals, repertoire: takePiecesFor(userId) })
       const pieces = await syncPieces(userId, () => get().repertoire)
       if (!pieces) return
       const wasLocalMode = get().isLocalMode

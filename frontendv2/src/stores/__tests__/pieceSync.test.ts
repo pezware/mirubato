@@ -302,6 +302,22 @@ describe('pieces of an account', () => {
     expect(goalsApi.create).toHaveBeenCalledTimes(1)
   })
 
+  it('sends no goal to another account, and keeps it for its own', async () => {
+    await signIn('anna')
+    const goal = { id: 'g', title: 'Goal' } as never
+    useRepertoireStore.setState({ goals: new Map([['g', goal]]) })
+    localStorage.setItem('mirubato:repertoire:goals', JSON.stringify([goal]))
+    signOut()
+
+    await signIn('ben')
+    expect(goalsApi.create).not.toHaveBeenCalled()
+    expect(store().goals.size).toBe(0)
+    signOut()
+    await signIn('anna')
+    expect(goalsApi.create).toHaveBeenCalledTimes(1)
+    expect([...store().goals.keys()]).toEqual(['g'])
+  })
+
   it('removes nothing from an account for a piece added and removed signed out', async () => {
     server.ben = { 'waltz-chopin': piece('waltz-chopin') }
     await store().addToRepertoire('waltz-chopin')

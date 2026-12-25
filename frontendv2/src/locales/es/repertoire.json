@@ -38,6 +38,7 @@
   "deleteGoal": "Eliminar Objetivo",
   "deleteSuccess": "Eliminado del repertorio",
   "difficulty": "Dificultad",
+  "alreadyAdded": "Ya está en tus piezas",
   "dissociateSuccess": "Pieza eliminada del repertorio.",
   "dissociateSuccessWithLogs": "Pieza eliminada del repertorio. {{count}} registro de práctica convertido en entrada independiente.",
   "dissociateSuccessWithLogs_other": "Pieza eliminada del repertorio. {{count}} registros de práctica convertidos en entradas independientes.",

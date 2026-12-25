@@ -181,6 +181,7 @@
     "titleAsc": "Title (A-Z)",
     "composerAsc": "Composer (A-Z)"
   },
+  "alreadyAdded": "Already in your pieces",
   "dissociateSuccess": "Piece removed from repertoire.",
   "dissociateSuccessWithLogs": "Piece removed from repertoire. {{count}} practice log converted to standalone entries.",
   "dissociateSuccessWithLogs_other": "Piece removed from repertoire. {{count}} practice logs converted to standalone entries."

@@ -86,7 +86,7 @@ const noteOf = (userId: string | null, id: string) =>
   unsent.list(userId).find(note => note.id === id)
 
 /** The account whose pieces are stored. */
-const previousOwner = () =>
+export const previousOwner = () =>
   localStorage.getItem(OWNER_KEY) ?? readSynced().userId
 
 /**

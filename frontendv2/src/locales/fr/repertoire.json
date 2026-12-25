@@ -38,6 +38,7 @@
   "deleteGoal": "Supprimer l'Objectif",
   "deleteSuccess": "Supprimé du répertoire",
   "difficulty": "Difficulté",
+  "alreadyAdded": "Déjà dans vos morceaux",
   "dissociateSuccess": "Pièce retirée du répertoire.",
   "dissociateSuccessWithLogs": "Pièce retirée du répertoire. {{count}} journal de pratique converti en entrée autonome.",
   "dissociateSuccessWithLogs_other": "Pièce retirée du répertoire. {{count}} journaux de pratique convertis en entrées autonomes.",
