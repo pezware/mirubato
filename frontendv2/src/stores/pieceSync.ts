@@ -308,7 +308,7 @@ export async function syncPieces(
   const untried = () =>
     unsent.list(userId).filter(note => !tried.has(JSON.stringify(note)))
 
-  let pieces = new Map(current())
+  let pieces: Pieces
   do {
     const notes = untried()
     if (notes.length > 0) {
