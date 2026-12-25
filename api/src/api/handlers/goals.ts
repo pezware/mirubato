@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import type { Env } from '../../index'
 import { authMiddleware, validateBody, type Variables } from '../middleware'
-import { NotFoundError, InternalError } from '@mirubato/workers-utils'
+import { APIError, InternalError, NotFoundError } from '@mirubato/workers-utils'
 import { z } from 'zod'
 import { nanoid } from 'nanoid'
 
@@ -14,7 +14,47 @@ const goalTypeSchema = z.enum([
 ])
 const goalStatusSchema = z.enum(['active', 'completed', 'abandoned'])
 
+type GoalStatus = z.infer<typeof goalStatusSchema>
+
+/** The table has the old backend's names for a status, and allows no others. */
+const STORED_STATUS: Record<GoalStatus, string> = {
+  active: 'ACTIVE',
+  completed: 'COMPLETED',
+  abandoned: 'CANCELLED',
+}
+
+const readStatus = (stored: unknown): GoalStatus => {
+  if (stored === 'COMPLETED') return 'completed'
+  if (stored === 'CANCELLED') return 'abandoned'
+  return 'active'
+}
+
+const readJson = (stored: unknown) =>
+  stored ? JSON.parse(stored as string) : null
+
+const toGoal = (row: Record<string, unknown>) => ({
+  id: row.id,
+  title: row.title,
+  description: row.description,
+  type: row.type,
+  targetValue: row.target_value,
+  currentValue: row.current_value,
+  targetDate: row.target_date,
+  status: readStatus(row.status),
+  scoreId: row.score_id,
+  measures: readJson(row.measures),
+  practicePlan: readJson(row.practice_plan),
+  milestones: readJson(row.milestones),
+  relatedSessions: row.related_sessions || 0,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+})
+
 const createGoalSchema = z.object({
+  // Set by the client, so that sending a goal again doesn't make a second one
+  id: z.string().min(1).max(100).optional(),
+  status: goalStatusSchema.optional(),
+  currentValue: z.number().optional(),
   title: z.string().min(1).max(200),
   description: z.string().optional(),
   type: goalTypeSchema,
@@ -108,7 +148,7 @@ goalsHandler.get('/', async c => {
 
     if (status) {
       query += ' AND g.status = ?'
-      params.push(status)
+      params.push(STORED_STATUS[status as GoalStatus] ?? status)
     }
     if (type) {
       query += ' AND g.type = ?'
@@ -125,29 +165,7 @@ goalsHandler.get('/', async c => {
       .bind(...params)
       .all()
 
-    return c.json({
-      goals: goals.results.map(goal => ({
-        id: goal.id,
-        title: goal.title,
-        description: goal.description,
-        type: goal.type,
-        targetValue: goal.target_value,
-        currentValue: goal.current_value,
-        targetDate: goal.target_date,
-        status: goal.status,
-        scoreId: goal.score_id,
-        measures: goal.measures ? JSON.parse(goal.measures as string) : null,
-        practicePlan: goal.practice_plan
-          ? JSON.parse(goal.practice_plan as string)
-          : null,
-        milestones: goal.milestones
-          ? JSON.parse(goal.milestones as string)
-          : null,
-        relatedSessions: goal.related_sessions || 0,
-        createdAt: goal.created_at,
-        updatedAt: goal.updated_at,
-      })),
-    })
+    return c.json({ goals: goals.results.map(toGoal) })
   } catch (error) {
     console.error('Error listing goals:', error)
     throw new InternalError('Failed to list goals')
@@ -204,26 +222,7 @@ goalsHandler.get('/:id', async c => {
       .all()
 
     return c.json({
-      goal: {
-        id: goal.id,
-        title: goal.title,
-        description: goal.description,
-        type: goal.type,
-        targetValue: goal.target_value,
-        currentValue: goal.current_value,
-        targetDate: goal.target_date,
-        status: goal.status,
-        scoreId: goal.score_id,
-        measures: goal.measures ? JSON.parse(goal.measures as string) : null,
-        practicePlan: goal.practice_plan
-          ? JSON.parse(goal.practice_plan as string)
-          : null,
-        milestones: goal.milestones
-          ? JSON.parse(goal.milestones as string)
-          : null,
-        createdAt: goal.created_at,
-        updatedAt: goal.updated_at,
-      },
+      goal: toGoal(goal),
       stats: {
         relatedSessions: goal.related_sessions || 0,
         totalPracticeTime: goal.total_practice_time || 0,
@@ -246,7 +245,7 @@ goalsHandler.post('/', validateBody(createGoalSchema), async c => {
 
   try {
     const now = Math.floor(Date.now() / 1000) // Unix timestamp
-    const id = nanoid()
+    const id = body.id ?? nanoid()
 
     // If it's a repertoire goal with a scoreId, ensure the piece is in repertoire
     if (body.type === 'repertoire' && body.scoreId) {
@@ -274,9 +273,10 @@ goalsHandler.post('/', validateBody(createGoalSchema), async c => {
       `
         INSERT INTO goals (
           id, user_id, title, description, type, target_value,
-          target_date, status, score_id, measures, practice_plan,
-          milestones, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?)
+          current_value, target_date, status, score_id, measures,
+          practice_plan, milestones, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (id) DO NOTHING
       `
     )
       .bind(
@@ -285,37 +285,29 @@ goalsHandler.post('/', validateBody(createGoalSchema), async c => {
         body.title,
         body.description || null,
         body.type,
-        body.targetValue || null,
+        body.targetValue ?? null,
+        body.currentValue ?? 0,
         body.targetDate || null,
+        STORED_STATUS[body.status ?? 'active'],
         body.scoreId || null,
         body.measures ? JSON.stringify(body.measures) : null,
         body.practicePlan ? JSON.stringify(body.practicePlan) : null,
-        body.milestones ? JSON.stringify(body.milestones) : null,
+        JSON.stringify(body.milestones ?? []),
         now,
         now
       )
       .run()
 
-    return c.json(
-      {
-        id,
-        title: body.title,
-        description: body.description || null,
-        type: body.type,
-        targetValue: body.targetValue || null,
-        currentValue: 0,
-        targetDate: body.targetDate || null,
-        status: 'active',
-        scoreId: body.scoreId || null,
-        measures: body.measures || null,
-        practicePlan: body.practicePlan || null,
-        milestones: body.milestones || null,
-        createdAt: now,
-        updatedAt: now,
-      },
-      201
+    const goal = await c.env.DB.prepare(
+      'SELECT * FROM goals WHERE id = ? AND user_id = ?'
     )
+      .bind(id, userId)
+      .first()
+    if (!goal) throw new APIError('This goal id is taken', 409)
+
+    return c.json(toGoal(goal), 201)
   } catch (error) {
+    if (error instanceof APIError) throw error
     console.error('Error creating goal:', error)
     throw new InternalError('Failed to create goal')
   }
@@ -368,7 +360,7 @@ goalsHandler.put('/:id', validateBody(updateGoalSchema), async c => {
     }
     if (body.status !== undefined) {
       updateFields.push('status = ?')
-      updateValues.push(body.status)
+      updateValues.push(STORED_STATUS[body.status])
     }
     if (body.measures !== undefined) {
       updateFields.push('measures = ?')
@@ -435,7 +427,7 @@ goalsHandler.post(
       const newValue = ((goal.current_value as number) || 0) + body.value
 
       // Check if goal is completed
-      let status = goal.status
+      let status = readStatus(goal.status)
       if (goal.target_value && newValue >= (goal.target_value as number)) {
         status = 'completed'
       }
@@ -447,7 +439,13 @@ goalsHandler.post(
         WHERE id = ? AND user_id = ?
       `
       )
-        .bind(newValue, status, Math.floor(Date.now() / 1000), goalId, userId)
+        .bind(
+          newValue,
+          STORED_STATUS[status],
+          Math.floor(Date.now() / 1000),
+          goalId,
+          userId
+        )
         .run()
 
       // Record progress history
