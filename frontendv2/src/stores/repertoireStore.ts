@@ -546,8 +546,6 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
         // Use API - sanitize data to match API validation
         const sanitizedUpdates: Partial<RepertoireItem> = {
           ...updates,
-          // Ensure personalNotes is undefined if empty
-          personalNotes: updates.personalNotes || undefined,
           // Ensure referenceLinks is either undefined or an array of valid URLs
           referenceLinks:
             updates.referenceLinks?.filter(link => {
