@@ -47,5 +47,35 @@
     "done": "Tu cuenta y tus datos de práctica se han eliminado.",
     "account": "Cuenta que se eliminará: {{email}}",
     "expired": "Tu cuenta no se eliminó porque tu sesión ha caducado. Vuelve a iniciar sesión e inténtalo de nuevo."
+  },
+  "export": {
+    "open": "Exportar datos",
+    "title": "Exportar tus datos",
+    "description": "Guarda tu diario, piezas, objetivos, planes de práctica y ajustes en un solo archivo. Consérvalo como copia de seguridad o impórtalo en otro dispositivo.",
+    "action": "Exportar",
+    "done": "Tus datos se han exportado.",
+    "doneLocal": "Se han exportado los datos de este dispositivo. Pueden faltar cambios hechos en otros dispositivos.",
+    "failed": "No se pudieron exportar tus datos. Inténtalo de nuevo."
+  },
+  "import": {
+    "open": "Importar datos",
+    "title": "Importar tus datos",
+    "description": "Elige un archivo exportado desde Mirubato. Lo que ya tienes se queda como está y solo se añade lo que falta.",
+    "selectFile": "Elegir un archivo",
+    "exportDate": "Exportado",
+    "entries": "Entradas",
+    "pieces": "Piezas",
+    "goals": "Objetivos",
+    "plans": "Planes de práctica",
+    "fromAccount": "De la cuenta",
+    "action": "Importar",
+    "done": "Tus datos se han importado.",
+    "notSent": "Tus datos se han importado en este dispositivo. Aún no se han podido enviar todos a tu cuenta, así que Mirubato lo intentará más tarde.",
+    "failed": "No se pudieron importar todos tus datos. Inténtalo de nuevo.",
+    "problems": {
+      "unreadable": "No se puede leer este archivo.",
+      "notOurs": "Este archivo no se exportó desde Mirubato.",
+      "tooNew": "Este archivo es de una versión más reciente de Mirubato. Recarga la página e inténtalo de nuevo."
+    }
   }
 }

@@ -93,6 +93,7 @@ interface LogbookState {
   deleteEntry: (id: string) => Promise<void>
   /** Adds entries of an export file that this logbook does not have. */
   importEntries: (entries: LogbookEntry[]) => Promise<void>
+  importGoals: (goals: Goal[]) => void
 
   // Actions - Goals
   loadGoals: () => Promise<void>
@@ -914,6 +915,19 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
     }
     saveEntries(entriesMap)
     claim('entries', entriesMap.keys())
+  },
+
+  importGoals: imported => {
+    const goalsMap = currentGoals()
+    for (const goal of imported) {
+      if (!goalsMap.has(goal.id)) goalsMap.set(goal.id, goal)
+    }
+    immediateLocalStorageWrite(
+      GOALS_KEY,
+      JSON.stringify([...goalsMap.values()])
+    )
+    showGoals(goalsMap)
+    claim('goals', goalsMap.keys())
   },
 
   loadGoals: async () => {

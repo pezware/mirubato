@@ -47,5 +47,35 @@
     "done": "您的账户和练习数据已删除。",
     "account": "要删除的账户：{{email}}",
     "expired": "您的账户未被删除，因为登录已过期。请重新登录后再试。"
+  },
+  "export": {
+    "open": "导出数据",
+    "title": "导出您的数据",
+    "description": "将您的练习日志、曲目、目标、练习计划和设置保存为一个文件。您可以留作备份，或导入到其他设备。",
+    "action": "导出",
+    "done": "您的数据已导出。",
+    "doneLocal": "已导出此设备上的数据，可能缺少其他设备上的更改。",
+    "failed": "无法导出您的数据，请重试。"
+  },
+  "import": {
+    "open": "导入数据",
+    "title": "导入您的数据",
+    "description": "请选择从 Mirubato 导出的文件。已有的数据会保持不变，只会添加缺少的部分。",
+    "selectFile": "选择文件",
+    "exportDate": "导出日期",
+    "entries": "日志记录",
+    "pieces": "曲目",
+    "goals": "目标",
+    "plans": "练习计划",
+    "fromAccount": "来自账号",
+    "action": "导入",
+    "done": "您的数据已导入。",
+    "notSent": "您的数据已导入此设备，但尚未全部发送到您的账号，Mirubato 稍后会重试。",
+    "failed": "无法导入您的全部数据，请重试。",
+    "problems": {
+      "unreadable": "无法读取此文件。",
+      "notOurs": "此文件不是从 Mirubato 导出的。",
+      "tooNew": "此文件来自较新版本的 Mirubato，请刷新页面后重试。"
+    }
   }
 }
