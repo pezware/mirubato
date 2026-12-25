@@ -501,7 +501,6 @@ templatesHandler.post(
       return c.json(
         {
           error: 'Failed to adopt template',
-          details: error instanceof Error ? error.message : 'Unknown error',
         },
         500
       )

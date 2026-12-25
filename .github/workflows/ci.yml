@@ -20,8 +20,9 @@ jobs:
       scores: ${{ steps.filter.outputs.scores }}
       dictionary: ${{ steps.filter.outputs.dictionary }}
       packages_ui: ${{ steps.filter.outputs.packages_ui }}
+      sync_worker: ${{ steps.filter.outputs.sync_worker }}
       shared: ${{ steps.filter.outputs.shared }}
-      any_workspace: ${{ steps.filter.outputs.frontendv2 == 'true' || steps.filter.outputs.api == 'true' || steps.filter.outputs.scores == 'true' || steps.filter.outputs.dictionary == 'true' || steps.filter.outputs.packages_ui == 'true' || steps.filter.outputs.shared == 'true' || steps.filter.outputs.other == 'true' }}
+      any_workspace: ${{ steps.filter.outputs.frontendv2 == 'true' || steps.filter.outputs.api == 'true' || steps.filter.outputs.scores == 'true' || steps.filter.outputs.dictionary == 'true' || steps.filter.outputs.packages_ui == 'true' || steps.filter.outputs.shared == 'true' || steps.filter.outputs.sync_worker == 'true' || steps.filter.outputs.other == 'true' }}
     steps:
       - uses: actions/checkout@v6.0.2
       - uses: dorny/paths-filter@v4
@@ -49,9 +50,13 @@ jobs:
               - 'packages/workers-utils/**'
               - '.github/workflows/**'
               - '.github/scripts/**'
+            sync_worker:
+              - 'sync-worker/**'
+              # Its tests use these
+              - 'api/migrations/**'
+              - 'api/tests/helpers/**'
             # No tests of their own, but lint and type check have to run
             other:
-              - 'sync-worker/**'
               - 'tools/**'
 
   lint:
@@ -217,7 +222,7 @@ jobs:
     name: Test packages
     runs-on: ubuntu-latest
     needs: changes
-    if: needs.changes.outputs.packages_ui == 'true' || needs.changes.outputs.shared == 'true' || github.ref == 'refs/heads/main'
+    if: needs.changes.outputs.packages_ui == 'true' || needs.changes.outputs.sync_worker == 'true' || needs.changes.outputs.shared == 'true' || github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v6.0.2
 
@@ -235,6 +240,9 @@ jobs:
 
       - name: Run tests for shared packages
         run: pnpm --filter './packages/*' run test
+
+      - name: Run tests for sync-worker
+        run: pnpm --filter @mirubato/sync-worker run test
 
       - name: Run tests for CI scripts
         run: node --test .github/scripts/*.test.mjs
