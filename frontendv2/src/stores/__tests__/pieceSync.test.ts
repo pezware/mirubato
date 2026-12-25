@@ -18,15 +18,30 @@ vi.mock('@/api/repertoire', () => ({
 vi.mock('@/api/goals', () => ({
   goalsApi: { list: vi.fn(), create: vi.fn() },
 }))
+vi.mock('@/api/auth')
+vi.mock('@/api/user')
+const syncLogbook = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock('../logbookStore', () => ({
   useLogbookStore: {
-    getState: () => ({ createEntry: vi.fn(), setLocalMode: vi.fn() }),
+    getState: () => ({
+      createEntry: vi.fn(),
+      setLocalMode: vi.fn(),
+      syncWithServer: syncLogbook,
+      initializeWebSocketSync: vi.fn(),
+    }),
+  },
+}))
+vi.mock('../planningStore', () => ({
+  usePlanningStore: {
+    getState: () => ({ setLocalMode: vi.fn(), pushLocalPlans: vi.fn() }),
   },
 }))
 
+import { authApi } from '@/api/auth'
 import { goalsApi } from '@/api/goals'
 import { repertoireApi } from '@/api/repertoire'
 import { useAuthStore } from '../authStore'
+import { importPieces } from '../pieceSync'
 import { useRepertoireStore } from '../repertoireStore'
 
 const PIECES = 'mirubato:repertoire:items'
@@ -35,6 +50,7 @@ const PIECES = 'mirubato:repertoire:items'
 let server: Record<string, Record<string, RepertoireItem>>
 let isReachable: boolean
 let refusedId: string | null
+let refusedWith: number
 
 const refusal = (status: number) =>
   new AxiosError('Refused', undefined, undefined, undefined, {
@@ -100,6 +116,7 @@ describe('pieces of an account', () => {
     server = {}
     isReachable = true
     refusedId = null
+    refusedWith = 400
     vi.mocked(repertoireApi.list)
       .mockReset()
       .mockImplementation(async () => ({ items: Object.values(account()) }))
@@ -107,7 +124,7 @@ describe('pieces of an account', () => {
       .mockReset()
       .mockImplementation(async (input: CreateRepertoireInput) => {
         const pieces = account()
-        if (input.scoreId === refusedId) throw refusal(400)
+        if (input.scoreId === refusedId) throw refusal(refusedWith)
         return (pieces[input.scoreId] = piece(input.scoreId, input))
       })
     vi.mocked(repertoireApi.update)
@@ -260,7 +277,8 @@ describe('pieces of an account', () => {
     await vi.waitFor(() => expect(onServer('anna')).toEqual(['waltz-chopin']))
   })
 
-  it('goes on if the server refuses a piece or a goal', async () => {
+  it.each([400, 500])('goes on if a piece is refused: %i', async status => {
+    refusedWith = status
     refusedId = 'fugue-bach'
     await store().addToRepertoire('fugue-bach')
     await store().addToRepertoire('waltz-chopin')
@@ -273,6 +291,179 @@ describe('pieces of an account', () => {
     expect(onServer('anna')).toEqual(['waltz-chopin'])
     expect(shown()).toEqual(['fugue-bach', 'waltz-chopin'])
     expect(store().isLocalMode).toBe(false)
+  })
+
+  it('sends goals once, not on every sync', async () => {
+    useRepertoireStore.setState({
+      goals: new Map([['g', { id: 'g', title: 'Goal' } as never]]),
+    })
+    await signIn('anna')
+    await store().syncLocalData()
+    expect(goalsApi.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('removes nothing from an account for a piece added and removed signed out', async () => {
+    server.ben = { 'waltz-chopin': piece('waltz-chopin') }
+    await store().addToRepertoire('waltz-chopin')
+    await store().updateRepertoireNotes('waltz-chopin', 'Slower')
+    await store().removeFromRepertoire('waltz-chopin')
+    await signIn('ben')
+    expect(onServer('ben')).toEqual(['waltz-chopin'])
+  })
+
+  it.each(['removeFromRepertoire', 'dissociatePieceFromRepertoire'] as const)(
+    'starts afresh with a piece that is added again: %s',
+    async action => {
+      server.anna = {
+        'waltz-chopin': piece('waltz-chopin', {
+          status: 'dropped',
+          personalNotes: 'Old',
+        }),
+      }
+      await signIn('anna')
+      signOut()
+      await store()[action]('waltz-chopin')
+      await store().addToRepertoire('waltz-chopin', 'learning')
+      await store().updateRepertoireNotes('waltz-chopin', 'New')
+      await signIn('anna')
+
+      expect(server.anna['waltz-chopin']).toMatchObject({
+        status: 'learning',
+        personalNotes: 'New',
+      })
+      const sent = action === 'removeFromRepertoire' ? 'remove' : 'dissociate'
+      expect(repertoireApi[sent]).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('does not blank a piece that is added a second time signed out', async () => {
+    server.anna = {
+      'waltz-chopin': piece('waltz-chopin', { personalNotes: 'By heart' }),
+    }
+    await signIn('anna')
+    signOut()
+    await store().addToRepertoire('waltz-chopin')
+    expect(store().repertoire.get('waltz-chopin')?.personalNotes).toBe(
+      'By heart'
+    )
+  })
+
+  it('lets a refused piece be changed and removed', async () => {
+    refusedId = 'fugue-bach'
+    await store().addToRepertoire('fugue-bach')
+    await signIn('anna')
+    await store().updateRepertoireNotes('fugue-bach', 'Slower')
+    expect(store().repertoire.get('fugue-bach')?.personalNotes).toBe('Slower')
+
+    await store().removeFromRepertoire('fugue-bach')
+    refusedId = null
+    await store().syncLocalData()
+    await store().syncLocalData()
+    expect(onServer('anna')).toEqual([])
+    expect(shown()).toEqual([])
+  })
+
+  it('never puts older notes over newer ones', async () => {
+    server.anna = { 'waltz-chopin': piece('waltz-chopin') }
+    await signIn('anna')
+    signOut()
+    await store().updateRepertoireNotes('waltz-chopin', 'First')
+    vi.mocked(repertoireApi.update).mockRejectedValueOnce(refusal(500))
+    await signIn('anna')
+    expect(server.anna['waltz-chopin'].personalNotes).toBeUndefined()
+
+    await store().updateRepertoireNotes('waltz-chopin', 'Second')
+    await store().syncLocalData()
+    await store().syncLocalData()
+    expect(server.anna['waltz-chopin'].personalNotes).toBe('Second')
+  })
+
+  it.each([true, false])(
+    'keeps pieces from a file, signed in: %s',
+    async isSignedIn => {
+      server.anna = {
+        'waltz-chopin': piece('waltz-chopin', { status: 'polished' }),
+      }
+      await signIn('anna')
+      if (!isSignedIn) signOut()
+      importPieces([piece('waltz-chopin'), piece('fugue-bach')])
+      reload()
+      await store().loadRepertoire()
+      await signIn('anna')
+      expect(onServer('anna')).toEqual(['fugue-bach', 'waltz-chopin'])
+      expect(shown()).toEqual(['fugue-bach', 'waltz-chopin'])
+      expect(server.anna['waltz-chopin'].status).toBe('polished')
+    }
+  )
+
+  it('stops sending when another account signs in', async () => {
+    await store().addToRepertoire('waltz-chopin')
+    await store().addToRepertoire('fugue-bach')
+    vi.mocked(repertoireApi.add).mockImplementationOnce(async input => {
+      const added = (account()[input.scoreId] = piece(input.scoreId))
+      localStorage.setItem('mirubato:user', JSON.stringify({ id: 'ben' }))
+      return added
+    })
+    await signIn('anna')
+    expect(onServer('anna')).toHaveLength(1)
+    expect(onServer('ben')).toEqual([])
+  })
+
+  it('keeps a change that is made while an earlier one is sent', async () => {
+    server.anna = { 'waltz-chopin': piece('waltz-chopin') }
+    await signIn('anna')
+    signOut()
+    await store().updateRepertoireNotes('waltz-chopin', 'First')
+    vi.mocked(repertoireApi.update).mockImplementationOnce(
+      async (id, input) => {
+        await store().updateRepertoireNotes(id, 'Second')
+        Object.assign(server.anna[id], input)
+        return { message: '' }
+      }
+    )
+    await signIn('anna')
+    expect(server.anna['waltz-chopin'].personalNotes).toBe('Second')
+  })
+
+  it('shares one sync between two callers', async () => {
+    await store().addToRepertoire('waltz-chopin')
+    await Promise.all([signIn('anna'), signIn('anna')])
+    expect(repertoireApi.add).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['endSession', 'logout'] as const)(
+    'notes changes after %s',
+    async action => {
+      server.anna = { 'waltz-chopin': piece('waltz-chopin') }
+      await signIn('anna')
+      await useAuthStore.getState()[action]()
+      expect(store().isLocalMode).toBe(true)
+    }
+  )
+
+  it('starts afresh with a piece that is added again offline', async () => {
+    server.anna = {
+      'waltz-chopin': piece('waltz-chopin', { status: 'dropped' }),
+    }
+    await signIn('anna')
+    store().setLocalMode(true)
+    await store().removeFromRepertoire('waltz-chopin')
+    await store().addToRepertoire('waltz-chopin', 'learning')
+    await store().updateRepertoireNotes('waltz-chopin', 'New')
+    await store().syncLocalData()
+    expect(server.anna['waltz-chopin'].status).toBe('learning')
+  })
+
+  it('shows a piece that reached the server while its list was on the way', async () => {
+    await signIn('anna')
+    vi.mocked(repertoireApi.list).mockImplementationOnce(async () => {
+      const items = Object.values(account())
+      await store().addToRepertoire('waltz-chopin')
+      return { items }
+    })
+    await store().syncLocalData()
+    expect(onServer('anna')).toEqual(['waltz-chopin'])
+    expect(shown()).toEqual(['waltz-chopin'])
   })
 
   it('sends a piece that is added during the sync', async () => {
@@ -326,6 +517,45 @@ describe('pieces of an account', () => {
       signOut()
       await signIn('anna')
       expect(onServer('anna')).toEqual(['waltz-chopin'])
+    })
+
+    it('knows the old owner although the logbook changes over first', async () => {
+      localStorage.setItem(
+        'mirubato:logbook:synced',
+        JSON.stringify({ userId: 'anna' })
+      )
+      syncLogbook.mockImplementationOnce(async () => {
+        localStorage.setItem(
+          'mirubato:logbook:synced',
+          JSON.stringify({ userId: 'ben' })
+        )
+      })
+      vi.mocked(authApi.verifyMagicLink).mockImplementationOnce(async () => {
+        localStorage.setItem('auth-token', 'of-ben')
+        localStorage.setItem('mirubato:user', JSON.stringify({ id: 'ben' }))
+        return { user: { id: 'ben' } } as never
+      })
+      await useAuthStore.getState().verifyMagicLink('link')
+
+      expect(syncLogbook).toHaveBeenCalled()
+      expect(onServer('ben')).toEqual([])
+      expect(shown()).toEqual([])
+      await signIn('anna')
+      expect(onServer('anna')).toEqual(['waltz-chopin'])
+    })
+
+    it('sends its dissociations, and not for a piece that is back', async () => {
+      server.anna = {
+        'fugue-bach': piece('fugue-bach'),
+        'waltz-chopin': piece('waltz-chopin'),
+      }
+      localStorage.setItem(
+        'mirubato:repertoire:dissociatedPieces',
+        JSON.stringify(['fugue-bach', 'waltz-chopin'])
+      )
+      await signIn('anna')
+      expect(onServer('anna')).toEqual(['waltz-chopin'])
+      expect(repertoireApi.dissociate).toHaveBeenCalledTimes(1)
     })
 
     it('does not lose one that is changed before signing in', async () => {

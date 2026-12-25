@@ -51,8 +51,7 @@ Fixed issue where repertoire deletions and dissociations made offline weren't sy
 - **Implementation**:
   - Removals are noted with the other unsent changes in `pieceSync.ts`
   - `removeFromRepertoire()` and `dissociatePieceFromRepertoire()` track deletions in local mode
-  - `syncLocalData()` pushes deletions/dissociations before adds/updates
-  - Improved error handling: stays in local mode if sync partially fails
+  - `syncLocalData()` sends each noted change; one that the server refuses stays noted and holds up no other
 - **Result**: Complete bidirectional sync for repertoire with no data loss
 
 ### Additional Improvements

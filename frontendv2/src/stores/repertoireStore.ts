@@ -16,6 +16,7 @@ import { normalizeExistingScoreId } from '@/utils/scoreIdNormalizer'
 import { useAuthStore } from './authStore'
 import { readUserId } from './logbookSyncState'
 import {
+  isPieceUnsent,
   notePieceAdded,
   notePieceChanged,
   notePieceRemoved,
@@ -198,6 +199,22 @@ async function sendLocalGoals(goals: Goal[]): Promise<void> {
   }
 }
 
+/**
+ * Whether a change of a piece is made and noted here. That is so without a
+ * connection, and while the server lacks an earlier change of the same piece,
+ * which would otherwise arrive after this one.
+ */
+const isHandledHere = (scoreId: string) =>
+  useRepertoireStore.getState().isLocalMode || isPieceUnsent(scoreId)
+
+const sendIfOnline = () => {
+  const { isLocalMode, syncLocalData } = useRepertoireStore.getState()
+  if (isLocalMode) return
+  syncLocalData().catch(error =>
+    console.warn('Could not send the piece yet:', error)
+  )
+}
+
 let syncing: { userId: string; promise: Promise<void> } | null = null
 
 export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
@@ -272,6 +289,8 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
       const normalizedId = normalizeExistingScoreId(scoreId)
 
       if (isLocalMode) {
+        if (repertoire.has(normalizedId)) return
+
         // Create locally
         const newItem: RepertoireItem = {
           id: nanoid(),
@@ -328,12 +347,13 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
     updates: Partial<RepertoireItem>
   ) => {
     try {
-      const { isLocalMode, repertoire, scoreMetadataCache } = get()
+      const { repertoire, scoreMetadataCache } = get()
       const normalizedId = normalizeExistingScoreId(scoreId)
+      const isLocal = isHandledHere(normalizedId)
       const existing = repertoire.get(normalizedId)
       if (!existing) throw new Error('Repertoire item not found')
 
-      if (isLocalMode) {
+      if (isLocal) {
         // Handle status change by creating a logbook entry
         if (
           updates.status !== undefined &&
@@ -389,6 +409,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
 
         // Update localStorage
         writePieces(newRepertoire)
+        sendIfOnline()
       } else {
         // Handle status change by creating a logbook entry (API mode)
         if (
@@ -472,10 +493,11 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
   // Remove from repertoire
   removeFromRepertoire: async (scoreId: string) => {
     try {
-      const { isLocalMode, repertoire } = get()
+      const { repertoire } = get()
       const normalizedId = normalizeExistingScoreId(scoreId)
+      const isLocal = isHandledHere(normalizedId)
 
-      if (isLocalMode) {
+      if (isLocal) {
         // Remove locally
         const newRepertoire = new Map(repertoire)
         newRepertoire.delete(normalizedId)
@@ -485,6 +507,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
         writePieces(newRepertoire)
 
         notePieceRemoved(normalizedId, 'remove')
+        sendIfOnline()
       } else {
         // Use API with timeout protection
         const timeoutPromise = new Promise<never>((_, reject) => {
@@ -517,8 +540,9 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
   // Dissociate piece from repertoire while preserving practice logs
   dissociatePieceFromRepertoire: async (scoreId: string) => {
     try {
-      const { isLocalMode, repertoire, scoreMetadataCache } = get()
+      const { repertoire, scoreMetadataCache } = get()
       const normalizedId = normalizeExistingScoreId(scoreId)
+      const isLocal = isHandledHere(normalizedId)
       const item = repertoire.get(normalizedId)
 
       if (!item) {
@@ -550,7 +574,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
         }
       }
 
-      if (isLocalMode) {
+      if (isLocal) {
         // For localStorage mode, we need to update logbook entries
         // We now use events to avoid circular dependency
 
@@ -608,6 +632,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
 
         // Update localStorage
         writePieces(newRepertoire)
+        sendIfOnline()
 
         if (entriesWithScore.length > 0) {
           showToast(
@@ -966,9 +991,10 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
       set({ repertoire: takePiecesFor(userId) })
       const pieces = await syncPieces(userId, () => get().repertoire)
       if (!pieces) return
+      const wasLocalMode = get().isLocalMode
       writePieces(pieces)
       set({ repertoire: pieces, isLocalMode: false })
-      await sendLocalGoals(Array.from(get().goals.values()))
+      if (wasLocalMode) await sendLocalGoals(Array.from(get().goals.values()))
     }
     const promise = sync().finally(() => {
       if (syncing?.promise === promise) syncing = null

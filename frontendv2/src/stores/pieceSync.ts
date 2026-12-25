@@ -30,6 +30,8 @@ interface UnsentPiece {
   item?: RepertoireItem
   /** Added here. The account may have it already, with other details. */
   isNew?: boolean
+  /** Added again after this removal, which has to reach the server first. */
+  replaces?: 'remove' | 'dissociate'
   /** Only what the person has set. */
   changes?: UpdateRepertoireInput
 }
@@ -94,16 +96,30 @@ const previousOwner = () =>
 const ownerOf = (id: string): string | null =>
   readUserId() ?? (noteOf(null, id)?.action === 'save' ? null : previousOwner())
 
-export function notePieceAdded(item: RepertoireItem): void {
-  unsent.add(readUserId(), [
-    {
-      id: item.scoreId,
-      action: 'save',
-      item,
-      isNew: true,
-    },
-  ])
+/** Whether the server lacks something about a piece of the current account. */
+export const isPieceUnsent = (id: string) =>
+  noteOf(readUserId(), id) !== undefined
+
+/** Notes an added piece without losing what already waits for the same one. */
+function addSave(owner: string | null, note: UnsentPiece): void {
+  const before = noteOf(owner, note.id)
+  const kept =
+    before?.action === 'save'
+      ? {
+          replaces: before.replaces,
+          changes: { ...before.changes, ...note.changes },
+        }
+      : { replaces: before?.action }
+  unsent.add(owner, [{ ...note, ...kept }])
 }
+
+export const notePieceAdded = (item: RepertoireItem): void =>
+  addSave(readUserId(), {
+    id: item.scoreId,
+    action: 'save',
+    item,
+    isNew: true,
+  })
 
 export function notePieceChanged(
   item: RepertoireItem,
@@ -123,6 +139,7 @@ export function notePieceChanged(
       action: 'save',
       item,
       isNew: before?.isNew,
+      replaces: before?.replaces,
       changes: { ...before?.changes, ...changes },
     },
   ])
@@ -132,7 +149,25 @@ export function notePieceRemoved(
   id: string,
   action: 'remove' | 'dissociate'
 ): void {
-  unsent.add(ownerOf(id), [{ id, action }])
+  const owner = ownerOf(id)
+  const before = noteOf(owner, id)
+  // It never reached any account, so none has to remove it. The next one to
+  // sign in may have a piece of its own with this id.
+  if (owner === null && before?.isNew) unsent.remove(null, [before])
+  else unsent.add(owner, [{ id, action }])
+}
+
+/** Adds pieces from a file. Those that are here already stay as they are. */
+export function importPieces(items: RepertoireItem[]): void {
+  const pieces = readPieces()
+  for (const item of items) {
+    const scoreId = normalizeExistingScoreId(item.scoreId)
+    if (pieces.has(scoreId)) continue
+    const piece = { ...item, scoreId }
+    pieces.set(scoreId, piece)
+    notePieceAdded(piece)
+  }
+  writePieces(pieces)
 }
 
 const readIds = (key: string): string[] => {
@@ -146,9 +181,12 @@ const readIds = (key: string): string[] => {
 
 /**
  * Earlier versions noted no owner, and not which pieces were added here. So
- * each one is sent, unless the account has it.
+ * each one is sent, unless the account has it. The owner is known only until
+ * the logbook changes over to the account that signs in.
  */
-function noteOldVersion(owner: string): void {
+export function adoptOldPieces(userId: string): void {
+  if (localStorage.getItem(OWNER_KEY) !== null) return
+  const owner = previousOwner() ?? userId
   for (const [id, item] of readPieces()) {
     const queue = noteOf(null, id) ? null : owner
     const note = noteOf(queue, id) ?? { id, action: 'save' as const, item }
@@ -166,6 +204,7 @@ function noteOldVersion(owner: string): void {
   }
   removed(OLD_DELETIONS_KEY, 'remove')
   removed(OLD_DISSOCIATIONS_KEY, 'dissociate')
+  localStorage.setItem(OWNER_KEY, owner)
 }
 
 const withUnsent = (pieces: Pieces, userId: string): Pieces => {
@@ -185,15 +224,15 @@ const withUnsent = (pieces: Pieces, userId: string): Pieces => {
  * their unsent changes wait until that account is back.
  */
 export function takePiecesFor(userId: string): Pieces {
-  const previousId = previousOwner()
-  if (localStorage.getItem(OWNER_KEY) === null) {
-    noteOldVersion(previousId ?? userId)
-  }
+  adoptOldPieces(userId)
   const waiting = unsent.list(null)
-  unsent.add(userId, waiting)
+  for (const note of waiting) {
+    if (note.action === 'save') addSave(userId, note)
+    else unsent.add(userId, [note])
+  }
   unsent.remove(null, waiting)
 
-  const isSame = previousId === null || previousId === userId
+  const isSame = previousOwner() === userId
   const pieces = withUnsent(isSame ? readPieces() : new Map(), userId)
   writePieces(pieces)
   localStorage.setItem(OWNER_KEY, userId)
@@ -204,10 +243,12 @@ const statusOf = (error: unknown) =>
   isAxiosError(error) ? error.response?.status : undefined
 
 async function send(
-  { id, action, item, isNew, changes }: UnsentPiece,
+  { id, action, item, isNew, replaces, changes }: UnsentPiece,
   onServer: Set<string>
 ): Promise<void> {
-  if (action === 'save' && isNew && !onServer.has(id)) {
+  const isReplaced = replaces !== undefined && onServer.has(id)
+  if (isReplaced) await send({ id, action: replaces }, onServer)
+  if (action === 'save' && isNew && (isReplaced || !onServer.has(id))) {
     if (!item) return
     const { personalNotes, ...rest } = toPieceInput(item)
     await repertoireApi.add({
@@ -268,7 +309,7 @@ export async function syncPieces(
           await send(note, onServer)
           unsent.remove(userId, [note])
         } catch (error) {
-          if ((statusOf(error) ?? 500) >= 500) throw error
+          if (statusOf(error) === undefined) throw error
           console.warn('Could not send a piece yet:', note.id, error)
         }
       }

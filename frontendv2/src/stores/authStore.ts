@@ -8,6 +8,7 @@ import {
   readUserId,
   removeSetAside,
 } from './logbookSyncState'
+import { adoptOldPieces } from './pieceSync'
 import { isUnsentOfOther, removeUnsentOf } from './unsentChanges'
 import { userApi } from '../api/user'
 
@@ -38,6 +39,9 @@ async function syncWithAccount(): Promise<void> {
       console.warn(`Could not sync ${what}:`, error)
     }
   }
+  const userId = readUserId()
+  if (userId) adoptOldPieces(userId)
+
   const logbookStore = useLogbookStore.getState()
   const planningStore = usePlanningStore.getState()
   logbookStore.setLocalMode(false)

@@ -15,6 +15,7 @@ import {
 import { Button, Card, Modal } from '../ui'
 import { useAuthStore } from '../../stores/authStore'
 import { useLogbookStore } from '../../stores/logbookStore'
+import { importPieces } from '../../stores/pieceSync'
 import { useRepertoireStore } from '../../stores/repertoireStore'
 import { usePlanningStore } from '../../stores/planningStore'
 import { showToast } from '../../utils/toastManager'
@@ -364,19 +365,8 @@ export function DataSubjectRights() {
 
       // Import repertoire
       if (importPreview.repertoire?.length > 0) {
-        const existingRepertoire = safeParseJson<RepertoireItem[]>(
-          'mirubato:repertoire:items',
-          []
-        )
-        const existingIds = new Set(existingRepertoire.map(r => r.scoreId))
-        const newRepertoire = importPreview.repertoire.filter(
-          r => !existingIds.has(r.scoreId)
-        )
-        const mergedRepertoire = [...existingRepertoire, ...newRepertoire]
-        localStorage.setItem(
-          'mirubato:repertoire:items',
-          JSON.stringify(mergedRepertoire)
-        )
+        importPieces(importPreview.repertoire)
+        await useRepertoireStore.getState().loadRepertoire()
       }
 
       // Import repertoire goals
