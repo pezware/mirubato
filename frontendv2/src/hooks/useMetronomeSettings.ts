@@ -1,6 +1,17 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useAuthStore } from '../stores/authStore'
 import { userApi, type MetronomePreset } from '../api/user'
+import { readSynced, readUserId } from '../stores/logbookSyncState'
+import {
+  addSaved,
+  claimPresets,
+  isPresetOf,
+  presetEditTime,
+  presetsToSend,
+  takeOver,
+  type LocalPreset,
+  type LocalPresets,
+} from '../utils/metronomePresetSync'
 
 interface PatternData {
   accent: boolean[]
@@ -79,107 +90,76 @@ export function useMetronomeSettings() {
   }
 }
 
+const PRESETS_KEY = 'mirubato-metronome-presets'
+const SYNC_DELAY = 500
+
+const readPresets = (): LocalPresets => {
+  try {
+    return JSON.parse(localStorage.getItem(PRESETS_KEY) ?? '{}')
+  } catch {
+    return {}
+  }
+}
+
 // Hook for managing metronome presets with cloud sync
 export function useMetronomePresets() {
-  const { isAuthenticated } = useAuthStore()
-  const [presets, setPresets] = useState<Record<string, MetronomePreset>>(
-    () => {
-      try {
-        const saved = localStorage.getItem('mirubato-metronome-presets')
-        return saved ? JSON.parse(saved) : {}
-      } catch {
-        return {}
-      }
-    }
+  const userId = useAuthStore(state =>
+    state.isAuthenticated ? (state.user?.id ?? null) : null
   )
+  const [presets, setPresets] = useState<LocalPresets>(readPresets)
+  const latest = useRef(presets)
+  latest.current = presets
 
   const [isLoading, setIsLoading] = useState(false)
   const [syncError, setSyncError] = useState<string | null>(null)
 
+  // Signed out, the presets of the last account stay visible, as its logbook does
+  const viewerId = useMemo(() => userId ?? readSynced().userId, [userId])
+
   // Save to localStorage whenever presets change
   useEffect(() => {
     try {
-      localStorage.setItem(
-        'mirubato-metronome-presets',
-        JSON.stringify(presets)
-      )
+      const all = addSaved(presets, readPresets())
+      localStorage.setItem(PRESETS_KEY, JSON.stringify(all))
+      setPresets(all)
     } catch (error) {
       console.error('Failed to save metronome presets to localStorage:', error)
     }
   }, [presets])
 
-  // Sync to cloud when authenticated
-  const syncToCloud = useCallback(async () => {
-    if (!isAuthenticated) return
-
-    try {
-      setIsLoading(true)
-      setSyncError(null)
-
-      await userApi.updatePreferences({
-        metronomePresets: presets,
-      })
-
-      // Mark all presets as synced
-      setPresets(prev => {
-        const updated = { ...prev }
-        Object.values(updated).forEach(preset => {
-          preset.synced = true
-        })
-        return updated
-      })
-    } catch (error) {
-      console.error('Failed to sync presets to cloud:', error)
-      setSyncError('Failed to sync presets to cloud')
-    } finally {
-      setIsLoading(false)
-    }
-  }, [isAuthenticated, presets])
-
-  // Load presets from cloud on auth
-  const loadFromCloud = useCallback(async () => {
-    if (!isAuthenticated) return
-
-    try {
-      setIsLoading(true)
-      setSyncError(null)
-
-      const preferences = await userApi.getPreferences()
-      const cloudPresets = preferences.metronomePresets || {}
-
-      // Merge cloud and local presets (cloud takes precedence for conflicts)
-      setPresets(prev => {
-        const merged = { ...prev }
-
-        Object.entries(cloudPresets).forEach(([id, cloudPreset]) => {
-          const localPreset = merged[id]
-
-          // If no local preset or cloud is newer, use cloud version
-          if (
-            !localPreset ||
-            new Date(cloudPreset.lastModified) >
-              new Date(localPreset.lastModified)
-          ) {
-            merged[id] = { ...cloudPreset, synced: true }
-          }
-        })
-
-        return merged
-      })
-    } catch (error) {
-      console.error('Failed to load presets from cloud:', error)
-      setSyncError('Failed to load presets from cloud')
-    } finally {
-      setIsLoading(false)
-    }
-  }, [isAuthenticated])
-
-  // Auto-sync when authentication status changes
+  // After signing in and after every change
   useEffect(() => {
-    if (isAuthenticated) {
-      loadFromCloud()
+    if (!userId) return
+    // Another tab can sign in to another account at any time
+    const isCurrent = () => readUserId() === userId
+
+    const claimed = claimPresets(presets, userId)
+    if (claimed !== presets && isCurrent()) {
+      setPresets(claimed)
+      return
     }
-  }, [isAuthenticated, loadFromCloud])
+
+    const sync = async () => {
+      if (!isCurrent()) return
+      try {
+        setIsLoading(true)
+        setSyncError(null)
+        const { metronomePresets } = await userApi.updatePreferences({
+          metronomePresets: presetsToSend(latest.current, userId),
+        })
+        if (metronomePresets && isCurrent()) {
+          setPresets(current => takeOver(current, metronomePresets, userId))
+        }
+      } catch (error) {
+        console.error('Failed to sync metronome presets:', error)
+        setSyncError('Failed to sync presets to cloud')
+      } finally {
+        setIsLoading(false)
+      }
+    }
+    const timer = setTimeout(sync, SYNC_DELAY)
+    return () => clearTimeout(timer)
+  }, [userId, presets])
 
   const savePreset = useCallback(
     (
@@ -187,7 +167,8 @@ export function useMetronomePresets() {
       settings: MetronomeSettings,
       customPattern?: PatternData
     ) => {
-      const preset: MetronomePreset = {
+      const now = presetEditTime()
+      const preset: LocalPreset = {
         id: crypto.randomUUID(),
         name,
         bpm: settings.bpm,
@@ -196,21 +177,16 @@ export function useMetronomePresets() {
         volume: settings.volume,
         selectedPattern: settings.selectedPattern,
         customPattern,
-        createdAt: new Date().toISOString(),
-        lastModified: new Date().toISOString(),
-        synced: false,
+        createdAt: now,
+        lastModified: now,
+        ...(userId && { ownerId: userId }),
       }
 
       setPresets(prev => ({ ...prev, [preset.id]: preset }))
 
-      // Auto-sync to cloud if authenticated
-      if (isAuthenticated) {
-        setTimeout(syncToCloud, 100) // Debounce sync
-      }
-
       return preset.id
     },
-    [isAuthenticated, syncToCloud]
+    [userId]
   )
 
   const updatePreset = useCallback(
@@ -220,110 +196,35 @@ export function useMetronomePresets() {
     ) => {
       setPresets(prev => {
         const preset = prev[id]
-        if (!preset) return prev
+        if (!preset || preset.deletedAt || !isPresetOf(preset, viewerId)) {
+          return prev
+        }
 
         const updated = {
           ...preset,
           ...updates,
-          lastModified: new Date().toISOString(),
-          synced: false,
+          lastModified: presetEditTime(preset),
         }
 
         return { ...prev, [id]: updated }
       })
-
-      // Auto-sync to cloud if authenticated
-      if (isAuthenticated) {
-        setTimeout(syncToCloud, 100) // Debounce sync
-      }
     },
-    [isAuthenticated, syncToCloud]
+    [viewerId]
   )
 
   const deletePreset = useCallback(
-    (id: string) => {
-      setPresets(prev => {
-        const updated = { ...prev }
-        delete updated[id]
-        return updated
-      })
-
-      // Auto-sync to cloud if authenticated
-      if (isAuthenticated) {
-        setTimeout(syncToCloud, 100) // Debounce sync
-      }
-    },
-    [isAuthenticated, syncToCloud]
+    (id: string) => updatePreset(id, { deletedAt: new Date().toISOString() }),
+    [updatePreset]
   )
-
-  const duplicatePreset = useCallback(
-    (id: string, newName?: string) => {
-      const preset = presets[id]
-      if (!preset) return null
-
-      const duplicate: MetronomePreset = {
-        ...preset,
-        id: crypto.randomUUID(),
-        name: newName || `${preset.name} Copy`,
-        createdAt: new Date().toISOString(),
-        lastModified: new Date().toISOString(),
-        synced: false,
-      }
-
-      setPresets(prev => ({ ...prev, [duplicate.id]: duplicate }))
-
-      // Auto-sync to cloud if authenticated
-      if (isAuthenticated) {
-        setTimeout(syncToCloud, 100) // Debounce sync
-      }
-
-      return duplicate.id
-    },
-    [presets, isAuthenticated, syncToCloud]
-  )
-
-  const importPresets = useCallback(
-    (importedPresets: Record<string, MetronomePreset>) => {
-      setPresets(prev => {
-        const updated = { ...prev }
-
-        Object.entries(importedPresets).forEach(([_, preset]) => {
-          const newPreset = {
-            ...preset,
-            id: crypto.randomUUID(), // Generate new ID to avoid conflicts
-            lastModified: new Date().toISOString(),
-            synced: false,
-          }
-          updated[newPreset.id] = newPreset
-        })
-
-        return updated
-      })
-
-      // Auto-sync to cloud if authenticated
-      if (isAuthenticated) {
-        setTimeout(syncToCloud, 100) // Debounce sync
-      }
-    },
-    [isAuthenticated, syncToCloud]
-  )
-
-  const exportPresets = useCallback(() => {
-    return JSON.stringify(presets, null, 2)
-  }, [presets])
 
   return {
-    presets: Object.values(presets),
-    presetsMap: presets,
+    presets: Object.values(presets).filter(
+      preset => !preset.deletedAt && isPresetOf(preset, viewerId)
+    ),
     isLoading,
     syncError,
     savePreset,
     updatePreset,
     deletePreset,
-    duplicatePreset,
-    importPresets,
-    exportPresets,
-    syncToCloud,
-    loadFromCloud,
   }
 }

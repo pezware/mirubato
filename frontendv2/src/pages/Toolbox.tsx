@@ -1017,7 +1017,7 @@ const Toolbox: React.FC = () => {
                           {presets.map(preset => (
                             <option key={preset.id} value={preset.id}>
                               {preset.name}{' '}
-                              {!preset.synced && !isAuthenticated
+                              {!preset.ownerId && !isAuthenticated
                                 ? ` (${t('ui:components.metronome.presets.local')})`
                                 : ''}
                             </option>
