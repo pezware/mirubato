@@ -1,10 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { AxiosError, type AxiosResponse } from 'axios'
 import { usePlanningStore } from '../planningStore'
+import { useAuthStore } from '../authStore'
+import { useLogbookStore } from '../logbookStore'
+import type { SyncEvent, WebSocketSync } from '../../services/webSocketSync'
 import { apiClient } from '../../api/client'
 import type { PlanOccurrence, PracticePlan } from '../../api/planning'
 import { buildCreatePlanDraft } from '../../tests/builders/planning.builders'
 
-vi.mock('../../api/client', () => ({ apiClient: { post: vi.fn() } }))
+vi.mock('../../api/client', () => ({
+  apiClient: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
+}))
 
 interface Account {
   plans: Record<string, PracticePlan>
@@ -15,6 +21,7 @@ interface Account {
 let server: Record<string, Account>
 let isReachable: boolean
 let refusedTitle: string | null
+let invalidId: string | null
 
 const accountId = () =>
   JSON.parse(localStorage.getItem('mirubato:user') ?? '{}').id as string
@@ -37,10 +44,22 @@ const answer = async (url: string, body: unknown) => {
       planOccurrences?: PlanOccurrence[]
     }
   }
+  const sent = [
+    ...(changes.practicePlans ?? []),
+    ...(changes.planOccurrences ?? []),
+  ]
+  if (sent.some(({ id }) => id === invalidId)) {
+    throw new AxiosError('Bad request', undefined, undefined, undefined, {
+      status: 400,
+    } as AxiosResponse)
+  }
+  const rejected: Array<{ entityId: string }> = []
   const conflicts = []
   for (const plan of changes.practicePlans ?? []) {
     if (plan.title === refusedTitle) {
       conflicts.push({ entityId: plan.id, reason: 'Invalid recurrence rule' })
+    } else if (account.plans[plan.id]?.updatedAt > plan.updatedAt) {
+      rejected.push({ entityId: plan.id })
     } else {
       account.plans[plan.id] = plan
     }
@@ -48,7 +67,7 @@ const answer = async (url: string, body: unknown) => {
   for (const occurrence of changes.planOccurrences ?? []) {
     account.occurrences[occurrence.id] = occurrence
   }
-  return { data: { success: true, conflicts } }
+  return { data: { success: true, conflicts, rejected } }
 }
 
 const store = () => usePlanningStore.getState()
@@ -100,11 +119,16 @@ describe('practice plans of an account', () => {
     vi.mocked(localStorage.removeItem).mockImplementation(key => {
       disk.delete(key)
     })
+    vi.mocked(localStorage.key).mockImplementation(
+      index => [...disk.keys()][index] ?? null
+    )
+    vi.spyOn(localStorage, 'length', 'get').mockImplementation(() => disk.size)
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.mocked(apiClient.post).mockReset().mockImplementation(answer)
     server = {}
     isReachable = true
     refusedTitle = null
+    invalidId = null
     reload()
   })
 
@@ -241,6 +265,232 @@ describe('practice plans of an account', () => {
 
     expect(onServer('anna')).toEqual(['Scales'])
     expect(titles()).toEqual(['Refused', 'Scales'])
+  })
+
+  it('sends the latest edit of a plan that changed while another was sent', async () => {
+    await signIn('anna')
+    isReachable = false
+    await create('First')
+    const { plan } = await create('Second')
+    vi.mocked(apiClient.post).mockImplementationOnce(async () => {
+      await store().deletePlan(plan.id)
+      throw new Error('Timeout')
+    })
+    await store().pushLocalPlans()
+    isReachable = true
+    await store().loadPlanningData()
+
+    expect(onServer('anna')).toEqual(['First'])
+    expect(titles()).toEqual(['First'])
+  })
+
+  it('keeps an edit that is made while the one before is sent', async () => {
+    await signIn('anna')
+    let finish = () => {}
+    vi.mocked(apiClient.post).mockImplementationOnce(async (url, body) => {
+      await new Promise<void>(resolve => (finish = resolve))
+      return answer(url, body)
+    })
+    const created = create('Scales')
+    await vi.waitFor(() => expect(apiClient.post).toHaveBeenCalled())
+    isReachable = false
+    const [occurrence] = store().occurrences
+    await store().completeOccurrence(occurrence.id, {
+      logEntryId: 'log1',
+      responses: {},
+    })
+    isReachable = true
+    finish()
+    await created
+    await store().pushLocalPlans()
+    expect(server.anna.occurrences[occurrence.id].status).toBe('completed')
+  })
+
+  it('sends the rest of a plan if one of its sessions is invalid', async () => {
+    await signIn('anna')
+    const { plan, occurrence } = await create('Scales')
+    invalidId = occurrence.id
+    await store().deletePlan(plan.id)
+    expect(onServer('anna')).toEqual(['Scales'])
+    await store().pushLocalPlans()
+    expect(onServer('anna')).toEqual([])
+  })
+
+  it('does not bring back a plan from an old copy of another tab', async () => {
+    const { plan } = await create('Scales')
+    const old = localStorage.getItem('mirubato:planning:plans')!
+    await store().deletePlan(plan.id)
+    localStorage.setItem('mirubato:planning:plans', old)
+    await signIn('anna')
+
+    expect(titles()).toEqual([])
+    expect(onServer('anna')).toEqual([])
+  })
+
+  it('leaves unmarked plans of an earlier version to the account before', async () => {
+    const { plan } = await create('Of Anna')
+    localStorage.removeItem('mirubato:unsent:plans:')
+    localStorage.removeItem('mirubato:unsent:occurrences:')
+    localStorage.setItem(
+      'mirubato:logbook:synced',
+      JSON.stringify({ userId: 'anna' })
+    )
+    expect(plan.user_id).toBeUndefined()
+    await signIn('ben')
+    expect(titles()).toEqual([])
+    expect(server.ben).toBeUndefined()
+
+    signOut()
+    await signIn('anna')
+    expect(onServer('anna')).toEqual(['Of Anna'])
+  })
+
+  it('fetches the version of another device that was later', async () => {
+    await signIn('anna')
+    const { plan, occurrence } = await create('Scales')
+    await store().loadPlanningData()
+    server.anna.plans[plan.id] = {
+      ...plan,
+      title: 'Later',
+      updatedAt: '2999-01-01T00:00:00.000Z',
+    }
+    await store().updatePlan({
+      ...buildCreatePlanDraft({ title: 'Here' }),
+      planId: plan.id,
+      occurrenceId: occurrence.id,
+    })
+    expect(store().hasLoaded).toBe(false)
+    await store().loadPlanningData()
+    expect(titles()).toEqual(['Later'])
+  })
+
+  it('does not let live events replace unsent changes', async () => {
+    const handlers: Record<string, (event: SyncEvent) => void> = {}
+    const socket = {
+      on: (type: string, handler: (event: SyncEvent) => void) =>
+        (handlers[type] = handler),
+      off: vi.fn(),
+    } as unknown as WebSocketSync
+    store().attachRealtimeHandlers(socket)
+    await signIn('anna')
+    const { plan, occurrence } = await create('Scales')
+    const update = (record: { plan: PracticePlan }) =>
+      handlers.PLAN_UPDATED({
+        type: 'PLAN_UPDATED',
+        ...record,
+        occurrences: [occurrence],
+      } as unknown as SyncEvent)
+
+    isReachable = false
+    await store().completeOccurrence(occurrence.id, {
+      logEntryId: 'log1',
+      responses: {},
+    })
+    update({ plan: { ...plan, title: 'From elsewhere' } })
+    expect(titles()).toEqual(['From elsewhere'])
+    expect(store().occurrencesMap.get(occurrence.id)?.status).toBe('completed')
+
+    await store().updatePlan({
+      ...buildCreatePlanDraft({ title: 'Here' }),
+      planId: plan.id,
+      occurrenceId: occurrence.id,
+    })
+    update({ plan })
+    expect(titles()).toEqual(['Here'])
+
+    await store().uncheckInOccurrence(occurrence.id)
+    handlers.PLAN_OCCURRENCE_COMPLETED({
+      type: 'PLAN_OCCURRENCE_COMPLETED',
+      occurrence: { ...occurrence, status: 'completed' },
+    } as unknown as SyncEvent)
+    expect(store().occurrencesMap.get(occurrence.id)?.status).toBe('scheduled')
+    store().detachRealtimeHandlers(socket)
+  })
+
+  it('gives a plan made signed out to one account only', async () => {
+    await create('Scales')
+    await signIn('anna')
+    signOut()
+    await signIn('ben')
+    expect(onServer('anna')).toEqual(['Scales'])
+    expect(server.ben).toBeUndefined()
+  })
+
+  it('stops sending when another account signs in', async () => {
+    await signIn('anna')
+    isReachable = false
+    await create('First')
+    await create('Second')
+    isReachable = true
+    vi.mocked(apiClient.post).mockImplementationOnce(async (url, body) => {
+      const result = await answer(url, body)
+      localStorage.setItem('mirubato:user', JSON.stringify({ id: 'ben' }))
+      return result
+    })
+    await store().pushLocalPlans()
+    expect(onServer('anna')).toHaveLength(1)
+    expect(server.ben).toBeUndefined()
+  })
+
+  it('does not show a deleted plan before the server knows', async () => {
+    await signIn('anna')
+    const { plan } = await create('Scales')
+    isReachable = false
+    await store().deletePlan(plan.id)
+    isReachable = true
+    vi.mocked(apiClient.post).mockRejectedValueOnce(new Error('Timeout'))
+    await store().loadPlanningData()
+    expect(onServer('anna')).toEqual(['Scales'])
+    expect(titles()).toEqual([])
+  })
+
+  it('does not bring back a plan deleted while the others are fetched', async () => {
+    await signIn('anna')
+    const { plan } = await create('Scales')
+    vi.mocked(apiClient.post).mockImplementationOnce(async (url, body) => {
+      const result = await answer(url, body)
+      await store().deletePlan(plan.id)
+      return result
+    })
+    await store().loadPlanningData()
+    expect(titles()).toEqual([])
+  })
+
+  describe('with the whole sign-in', () => {
+    beforeEach(() => {
+      vi.spyOn(
+        useLogbookStore.getState(),
+        'initializeWebSocketSync'
+      ).mockResolvedValue(undefined)
+      vi.mocked(apiClient.get).mockImplementation(async url => ({
+        data: url === '/api/user/me' ? { id: accountId() } : {},
+      }))
+    })
+
+    it('sends the plans when the app opens signed in', async () => {
+      await create('Scales')
+      reload()
+      localStorage.setItem('auth-token', 'of-anna')
+      localStorage.setItem('mirubato:user', JSON.stringify({ id: 'anna' }))
+      await useAuthStore.getState().refreshAuth()
+      expect(onServer('anna')).toEqual(['Scales'])
+    })
+
+    it('leaves the unsent plans of others when an account is deleted', async () => {
+      const unsent = (id: string) =>
+        localStorage.getItem(`mirubato:unsent:plans:${id}`)
+      for (const id of ['anna', 'ben']) {
+        await signIn(id)
+        isReachable = false
+        await create(`Of ${id}`)
+        isReachable = true
+        if (id === 'anna') signOut()
+      }
+      vi.mocked(apiClient.delete).mockResolvedValue({ data: {} })
+      await useAuthStore.getState().deleteAccount('ben')
+      expect(unsent('ben')).toBeNull()
+      expect(unsent('anna')).toContain('Of anna')
+    })
   })
 
   it('fetches from the server although plans were shown before sign-in', async () => {

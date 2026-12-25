@@ -55,7 +55,11 @@ function RouteChangeHandler({ children }: { children: React.ReactNode }) {
   const lastRefresh = useRef(0)
 
   useEffect(() => {
-    if (Date.now() - lastRefresh.current > REFRESH_INTERVAL) {
+    // Signed in, but the server could not be reached so far
+    const isWaiting =
+      localStorage.getItem('auth-token') !== null &&
+      useLogbookStore.getState().isLocalMode
+    if (isWaiting || Date.now() - lastRefresh.current > REFRESH_INTERVAL) {
       lastRefresh.current = Date.now()
       refreshAuth()
       return

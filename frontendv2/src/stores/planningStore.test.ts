@@ -16,7 +16,8 @@ import {
 } from '../tests/builders/planning.builders'
 
 // Mock the planningApi
-vi.mock('../api/planning', () => ({
+vi.mock('../api/planning', async importOriginal => ({
+  ...(await importOriginal<typeof import('../api/planning')>()),
   planningApi: {
     getPlanningData: vi.fn(),
     createPlan: vi.fn(),

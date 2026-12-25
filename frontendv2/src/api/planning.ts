@@ -230,6 +230,9 @@ const sanitize = <T>(value: T): T => {
   return JSON.parse(JSON.stringify(value, replacer)) as T
 }
 
+/** The server has a later version of a record, or it was deleted. */
+export class OutdatedCopyError extends Error {}
+
 async function push(
   changes: {
     practicePlans?: PracticePlan[]
@@ -240,12 +243,14 @@ async function push(
   const { data } = await apiClient.post<{
     success: boolean
     conflicts?: Array<{ entityId: string; reason: string }>
+    rejected?: Array<{ entityId: string }>
   }>('/api/sync/push', { changes })
 
   if (!data.success || data.conflicts?.length) {
     const reasons = data.conflicts?.map(conflict => conflict.reason) ?? []
     throw new Error([failure, ...reasons].join(': '))
   }
+  if (data.rejected?.length) throw new OutdatedCopyError(failure)
 }
 
 export const planningApi = {
