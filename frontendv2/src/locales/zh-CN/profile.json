@@ -66,7 +66,7 @@
   "signOutDescription": "退出您的账户。您的数据将保持同步，并在您重新登录时可用。",
   "signedOut": "您已退出登录",
   "signOutError": "退出登录失败",
-  "deleteAccountDescription": "永久删除您的账户和所有相关数据。此操作无法撤销。",
+  "deleteAccountDescription": "永久删除您的账户和练习数据。此操作无法撤销。",
   "deleteAccount": "删除账户",
   "anonymousUsage": {
     "title": "无账户使用",

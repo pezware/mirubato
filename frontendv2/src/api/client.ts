@@ -74,6 +74,11 @@ function isIdempotentOperation(url: string): boolean {
 // session ended
 const signInPaths = ['/api/auth/verify-magic-link', '/api/auth/google']
 
+// The dialog that deletes the account has to say that it still exists, so
+// a 401 must not replace the page
+const isAccountDeletion = (config?: AxiosError['config']) =>
+  config?.method === 'delete' && config.url === '/api/user/me'
+
 // Response interceptor for error handling
 apiClient.interceptors.response.use(
   response => response,
@@ -83,7 +88,12 @@ apiClient.interceptors.response.use(
     // Another account may have signed in since; its token is still good
     const isCurrent = !sent || !token || sent === `Bearer ${token}`
     const isSignIn = signInPaths.includes(error.config?.url ?? '')
-    if (error.response?.status === 401 && isCurrent && !isSignIn) {
+    if (
+      error.response?.status === 401 &&
+      isCurrent &&
+      !isSignIn &&
+      !isAccountDeletion(error.config)
+    ) {
       // Token expired or invalid
       localStorage.removeItem('auth-token')
       localStorage.removeItem('refresh-token')

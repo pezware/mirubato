@@ -132,6 +132,46 @@ describe('App', () => {
     expect(endSession).toHaveBeenCalledTimes(1)
   })
 
+  it('starts over when another tab has deleted its account', () => {
+    const replace = vi.fn()
+    const { location } = window
+    Object.defineProperty(window, 'location', {
+      value: { ...location, replace },
+      configurable: true,
+      writable: true,
+    })
+    const state = {
+      isAuthInitialized: true,
+      refreshAuth: mockRefreshAuth,
+      user: { id: 'ben' } as { id: string } | null,
+    }
+    vi.mocked(useAuthStore).mockReturnValue(state)
+    useAuthStore.getState = vi.fn(() => state) as never
+    const { unmount } = render(<App />)
+    const deleted = () =>
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'mirubato:account-deleted',
+          newValue: 'anna',
+        })
+      )
+
+    deleted()
+    expect(replace).not.toHaveBeenCalled()
+    state.user = { id: 'anna' }
+    deleted()
+    state.user = null
+    deleted()
+    expect(replace).toHaveBeenCalledTimes(2)
+
+    unmount()
+    Object.defineProperty(window, 'location', {
+      value: location,
+      configurable: true,
+      writable: true,
+    })
+  })
+
   it('should render home page at root path', () => {
     render(
       <MemoryRouter initialEntries={['/']}>
