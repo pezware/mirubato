@@ -53,6 +53,7 @@ describe('usePlanningStore', () => {
     // Clear localStorage data and set auth token
     localStorageData = {
       'auth-token': 'test-auth-token',
+      'mirubato:user': JSON.stringify({ id: 'user_test_123' }),
     }
 
     // Setup localStorage mock

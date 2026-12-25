@@ -1,3 +1,4 @@
+import { AxiosError, type AxiosResponse } from 'axios'
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 
 // Import the actual stores first to get initial state
@@ -41,6 +42,11 @@ const mockDisableRealtimeSync = vi.fn()
 const mockLogbookStore = useLogbookStore as unknown as {
   getState: ReturnType<typeof vi.fn>
 }
+
+const refusal = (status: number) =>
+  new AxiosError('Refused', undefined, undefined, undefined, {
+    status,
+  } as AxiosResponse)
 
 describe('authStore', () => {
   beforeEach(() => {
@@ -515,6 +521,80 @@ describe('authStore', () => {
       expect(useAuthStore.getState().isLoading).toBe(false)
     })
 
+    describe('when the server cannot be reached', () => {
+      const anna = { id: 'anna', email: 'anna@example.com' }
+      let disk: Record<string, string>
+
+      beforeEach(() => {
+        disk = {
+          'auth-token': 'of-anna',
+          'refresh-token': 'refresh',
+          'mirubato:user': JSON.stringify(anna),
+        }
+        vi.mocked(localStorage.getItem).mockImplementation(
+          key => disk[key] ?? null
+        )
+        vi.mocked(localStorage.removeItem).mockImplementation(key => {
+          delete disk[key]
+        })
+      })
+
+      it.each([
+        ['there is no connection', new AxiosError('Network Error')],
+        ['the server has a problem', refusal(503)],
+      ])('stays signed in if %s', async (_, error) => {
+        mockAuthApi.getCurrentUser.mockRejectedValue(error)
+        await useAuthStore.getState().refreshAuth()
+
+        expect(useAuthStore.getState()).toMatchObject({
+          user: anna,
+          isAuthenticated: true,
+          isAuthInitialized: true,
+          isLoading: false,
+          refreshPromise: null,
+        })
+        expect(disk['auth-token']).toBe('of-anna')
+        expect(mockSetLocalMode).not.toHaveBeenCalled()
+      })
+
+      it('syncs once it can be reached again', async () => {
+        mockAuthApi.getCurrentUser.mockRejectedValueOnce(
+          new AxiosError('Network Error')
+        )
+        await useAuthStore.getState().refreshAuth()
+        expect(mockSyncWithServer).not.toHaveBeenCalled()
+
+        mockAuthApi.getCurrentUser.mockResolvedValue(anna)
+        await useAuthStore.getState().refreshAuth()
+        expect(mockSyncWithServer).toHaveBeenCalledOnce()
+      })
+
+      it.each([401, 403, 404])('signs out after a %i', async status => {
+        mockAuthApi.getCurrentUser.mockRejectedValue(refusal(status))
+        await useAuthStore.getState().refreshAuth()
+
+        expect(useAuthStore.getState()).toMatchObject({
+          user: null,
+          isAuthenticated: false,
+        })
+        expect(disk).toEqual({})
+        expect(mockSetLocalMode).toHaveBeenCalledWith(true)
+      })
+    })
+
+    it('goes on with the other steps if one of them fails', async () => {
+      vi.mocked(localStorage.getItem).mockImplementation(key =>
+        key === 'auth-token' ? 'of-anna' : null
+      )
+      mockAuthApi.getCurrentUser.mockResolvedValue({ id: 'anna' })
+      mockSyncWithServer.mockRejectedValue(new Error('Server problem'))
+      await useAuthStore.getState().refreshAuth()
+
+      expect(mockInitializeWebSocketSync).toHaveBeenCalled()
+      expect(mockUserApi.getPreferences).toHaveBeenCalled()
+      expect(useAuthStore.getState().isAuthenticated).toBe(true)
+    })
+
     it('should clear auth state when token is invalid', async () => {
       const localStorageMock = global.localStorage as unknown as {
         getItem: ReturnType<typeof vi.fn>
@@ -527,7 +607,7 @@ describe('authStore', () => {
         if (key === 'refresh-token') return 'invalid-refresh-token'
         return null
       })
-      mockAuthApi.getCurrentUser.mockRejectedValue(new Error('Unauthorized'))
+      mockAuthApi.getCurrentUser.mockRejectedValue(refusal(401))
 
       await useAuthStore.getState().refreshAuth()
 

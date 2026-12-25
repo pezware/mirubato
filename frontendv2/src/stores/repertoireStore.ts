@@ -135,7 +135,6 @@ interface RepertoireStore {
   getScoreMetadata: (scoreId: string) => ScoreMetadata | undefined
 
   // Cleanup duplicates
-  cleanupDuplicates: () => Promise<void>
 
   // Sync function
   syncLocalData: () => Promise<void>
@@ -1442,56 +1441,6 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
   getScoreMetadata: (scoreId: string) => {
     const { scoreMetadataCache } = get()
     return scoreMetadataCache.get(scoreId)
-  },
-
-  // Cleanup duplicate repertoire entries
-  cleanupDuplicates: async () => {
-    const { repertoire, isLocalMode } = get()
-
-    // Deduplication by normalized scoreId
-    const seen = new Set<string>()
-    const cleaned = new Map<string, RepertoireItem>()
-    const duplicates: RepertoireItem[] = []
-
-    // Keep the most recently updated version of each normalized scoreId
-    const sortedItems = Array.from(repertoire.values()).sort(
-      (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)
-    )
-
-    for (const item of sortedItems) {
-      const normalizedId = normalizeExistingScoreId(item.scoreId)
-
-      if (!seen.has(normalizedId)) {
-        seen.add(normalizedId)
-        // Store with normalized ID as key and update the item's scoreId
-        cleaned.set(normalizedId, { ...item, scoreId: normalizedId })
-      } else {
-        duplicates.push(item)
-      }
-    }
-
-    if (duplicates.length === 0) {
-      console.log('No duplicate repertoire pieces found')
-      return
-    }
-
-    console.log(
-      `Found ${duplicates.length} duplicate repertoire pieces, cleaning up...`
-    )
-
-    // Update the repertoire
-    set({ repertoire: cleaned })
-
-    // Save to localStorage
-    const items = Array.from(cleaned.values())
-    localStorage.setItem(REPERTOIRE_KEY, JSON.stringify(items))
-
-    // If not in local mode, let the server handle deduplication through ON CONFLICT
-    if (!isLocalMode) {
-      console.log('Server will handle deduplication through ON CONFLICT clause')
-    }
-
-    console.log(`Cleaned up ${duplicates.length} duplicate pieces`)
   },
 
   // Link practice session to goals

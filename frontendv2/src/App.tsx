@@ -8,6 +8,7 @@ import {
 } from 'react-router-dom'
 import { ACCOUNT_DELETED_KEY, useAuthStore } from './stores/authStore'
 import { useLogbookStore } from './stores/logbookStore'
+import { usePlanningStore } from './stores/planningStore'
 import { readUserId } from './stores/logbookSyncState'
 import { useRepertoireStore } from './stores/repertoireStore'
 import { AutoLoggingProvider } from './modules/auto-logging'
@@ -64,6 +65,7 @@ function RouteChangeHandler({ children }: { children: React.ReactNode }) {
       .getState()
       .pushLocalEntriesToServer()
       .catch(error => console.warn('Could not send changes yet:', error))
+    void usePlanningStore.getState().pushLocalPlans()
   }, [location.pathname, refreshAuth])
 
   return <>{children}</>
@@ -156,6 +158,13 @@ function App() {
       isMounted = false
     }
   }, [refreshAuth, enableRealtimeSync, enableRepertoireSync])
+
+  // Without a connection at the start, nothing has been fetched or sent yet
+  useEffect(() => {
+    const goOnline = () => void refreshAuth()
+    window.addEventListener('online', goOnline)
+    return () => window.removeEventListener('online', goOnline)
+  }, [refreshAuth])
 
   // Follow another tab that signs out or in, so that this one doesn't go on
   // with the data of the account before
