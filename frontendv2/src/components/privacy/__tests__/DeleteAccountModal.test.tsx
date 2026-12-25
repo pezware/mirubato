@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { AxiosError, type AxiosResponse } from 'axios'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { apiClient } from '../../../api/client'
 import { ACCOUNT_DELETED_KEY, useAuthStore } from '../../../stores/authStore'
@@ -12,7 +13,11 @@ vi.mock('../../../api/client', () => ({
   apiClient: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
 }))
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: {} }),
+  useTranslation: () => ({
+    t: (key: string, options?: { email?: string }) =>
+      options?.email ? `${key} ${options.email}` : key,
+    i18n: {},
+  }),
 }))
 vi.mock('../../GoogleSignInButton', () => ({ default: () => null }))
 
@@ -21,11 +26,18 @@ const SET_ASIDE = 'mirubato:logbook:setAside:'
 const entry = { id: 'entry-1', timestamp: '2026-01-01T10:00:00.000Z' }
 const replacePage = vi.fn()
 
+const refusal = (status: number) =>
+  new AxiosError('Refused', undefined, undefined, undefined, {
+    status,
+  } as AxiosResponse)
+
 describe.each([
   ['the profile page', () => <AccountTab />],
   ['the privacy page', () => <DataSubjectRights />],
 ])('deleting an account from %s', (_name, page) => {
   beforeEach(() => {
+    vi.mocked(apiClient.delete).mockReset()
+    vi.mocked(apiClient.get).mockReset()
     replacePage.mockClear()
     vi.spyOn(console, 'error').mockImplementation(() => {})
     Object.defineProperty(window, 'location', {
@@ -49,7 +61,7 @@ describe.each([
     })
   })
 
-  const confirm = () => {
+  const open = () => {
     render(<MemoryRouter>{page()}</MemoryRouter>)
     fireEvent.click(screen.getByRole('button', { name: /delete.?account/i }))
     const button = screen.getByRole('button', {
@@ -59,15 +71,18 @@ describe.each([
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'DELETE' },
     })
-    fireEvent.click(button)
+    return button
   }
+  const confirm = () => fireEvent.click(open())
 
   it('deletes it on the server and then clears the device', async () => {
     vi.mocked(apiClient.delete).mockResolvedValue({ data: {} })
     confirm()
 
     await waitFor(() => expect(replacePage).toHaveBeenCalledWith('/'))
-    expect(apiClient.delete).toHaveBeenCalledWith('/api/user/me')
+    expect(apiClient.delete).toHaveBeenCalledWith('/api/user/me', {
+      params: { userId: 'user-1' },
+    })
     expect(localStorage.getItem('auth-token')).toBeNull()
     expect(localStorage.getItem(ENTRIES)).toBeNull()
     expect(localStorage.getItem(`${SET_ASIDE}user-1`)).toBeNull()
@@ -78,8 +93,57 @@ describe.each([
     expect(localStorage.getItem(`${SET_ASIDE}user-2`)).toBe('of someone else')
   })
 
+  it('asks again when another tab has switched the account', async () => {
+    open()
+    expect(
+      screen.getByText('privacy:deleteAccount.account one@example.com')
+    ).toBeInTheDocument()
+
+    act(() =>
+      useAuthStore.setState({
+        user: { id: 'user-2', email: 'two@example.com' } as never,
+      })
+    )
+
+    const button = screen.queryByRole('button', {
+      name: 'privacy:deleteAccount.action',
+    })
+    if (button) {
+      expect(button).toBeDisabled()
+      expect(
+        screen.getByText('privacy:deleteAccount.account two@example.com')
+      ).toBeInTheDocument()
+      fireEvent.click(button)
+    }
+    expect(apiClient.delete).not.toHaveBeenCalled()
+  })
+
+  it('clears the device when only the answer was lost', async () => {
+    vi.mocked(apiClient.delete).mockRejectedValue(
+      new AxiosError('Network Error')
+    )
+    vi.mocked(apiClient.get).mockRejectedValue(refusal(404))
+    confirm()
+
+    await waitFor(() => expect(replacePage).toHaveBeenCalledWith('/'))
+    expect(localStorage.getItem(ENTRIES)).toBeNull()
+  })
+
+  it('asks to sign in again when the sign-in has expired', async () => {
+    vi.mocked(apiClient.delete).mockRejectedValue(refusal(401))
+    confirm()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'privacy:deleteAccount.expired'
+    )
+    expect(localStorage.getItem(ENTRIES)).toBe(JSON.stringify([entry]))
+  })
+
   it('says so and changes nothing when the server cannot do it', async () => {
-    vi.mocked(apiClient.delete).mockRejectedValue(new Error('Network Error'))
+    vi.mocked(apiClient.delete).mockRejectedValue(
+      new AxiosError('Network Error')
+    )
+    vi.mocked(apiClient.get).mockRejectedValue(new AxiosError('Network Error'))
     confirm()
 
     expect(await screen.findByRole('alert')).toHaveTextContent(

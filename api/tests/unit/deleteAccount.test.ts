@@ -15,6 +15,7 @@ vi.mock('../../src/api/middleware', async importOriginal => ({
 }))
 
 import { userHandler } from '../../src/api/handlers/user'
+import { saveSyncRecords } from '../../src/utils/syncStore'
 
 const OTHER_USER_ID = 'user-2'
 
@@ -86,8 +87,16 @@ describe('deleting an account', () => {
       ...seed(OTHER_USER_ID),
     ])
 
+    const refused = await userHandler.request(
+      `/me?userId=${OTHER_USER_ID}`,
+      { method: 'DELETE' },
+      { DB: database.db }
+    )
+    expect(refused.status).not.toBe(200)
+    expect(await owners('goals')).toHaveLength(2)
+
     const response = await userHandler.request(
-      '/me',
+      `/me?userId=${TEST_USER_ID}`,
       { method: 'DELETE' },
       { DB: database.db }
     )
@@ -103,6 +112,18 @@ describe('deleting an account', () => {
     }
     const { results } = await database.db.prepare('SELECT id FROM users').all()
     expect(results).toEqual([{ id: OTHER_USER_ID }])
+
+    // The access token stays valid for a while; it must not bring data back
+    await expect(
+      saveSyncRecords(database.db, TEST_USER_ID, [
+        {
+          entityType: 'logbook_entry',
+          entityId: 'late',
+          data: { id: 'late', updatedAt: '2026-01-01T10:00:00.000Z' },
+        },
+      ])
+    ).rejects.toThrow()
+    expect(await owners('sync_data')).toEqual([OTHER_USER_ID])
   })
 
   it('leaves no table out in a new database', async () => {

@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import { isAxiosError } from 'axios'
 import { useTranslation } from 'react-i18next'
 import { AlertTriangle, Trash2 } from 'lucide-react'
 import { Button, Input, Modal, ModalBody, ModalFooter } from '../ui'
 import { useAuthStore } from '../../stores/authStore'
+import type { User } from '../../api/auth'
 
 const CONFIRMATION = 'DELETE'
 
@@ -11,33 +13,42 @@ interface DeleteAccountModalProps {
   onClose: () => void
 }
 
-export function DeleteAccountModal({
+export function DeleteAccountModal(props: DeleteAccountModalProps) {
+  const user = useAuthStore(state => state.user)
+  // When another tab switches the account, what was typed for the old one
+  // must not count for the new one
+  return user && <ConfirmationModal key={user.id} user={user} {...props} />
+}
+
+function ConfirmationModal({
+  user,
   isOpen,
   onClose,
-}: DeleteAccountModalProps) {
+}: DeleteAccountModalProps & { user: User }) {
   const { t } = useTranslation(['privacy', 'common'])
   const deleteAccount = useAuthStore(state => state.deleteAccount)
   const [confirmation, setConfirmation] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
-  const [hasFailed, setHasFailed] = useState(false)
+  const [failure, setFailure] = useState<'failed' | 'expired' | null>(null)
 
   const close = () => {
     if (isDeleting) return
     setConfirmation('')
-    setHasFailed(false)
+    setFailure(null)
     onClose()
   }
 
   const handleDelete = async () => {
     setIsDeleting(true)
-    setHasFailed(false)
+    setFailure(null)
     try {
-      await deleteAccount()
+      await deleteAccount(user.id)
       // Start over with nothing of the account left in memory
       window.location.replace('/')
     } catch (error) {
       console.error('Account deletion failed:', error)
-      setHasFailed(true)
+      const isExpired = isAxiosError(error) && error.response?.status === 401
+      setFailure(isExpired ? 'expired' : 'failed')
       setIsDeleting(false)
     }
   }
@@ -66,6 +77,10 @@ export function DeleteAccountModal({
             </div>
           </div>
 
+          <p className="text-sm text-stone-700 break-words">
+            {t('privacy:deleteAccount.account', { email: user.email })}
+          </p>
+
           <Input
             label={t('privacy:deleteAccount.confirmLabel', {
               word: CONFIRMATION,
@@ -76,9 +91,9 @@ export function DeleteAccountModal({
             className="w-full"
           />
 
-          {hasFailed && (
+          {failure && (
             <p role="alert" className="text-sm text-red-700">
-              {t('privacy:deleteAccount.failed')}
+              {t(`privacy:deleteAccount.${failure}`)}
             </p>
           )}
         </div>

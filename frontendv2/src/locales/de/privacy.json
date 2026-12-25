@@ -39,11 +39,13 @@
   "deleteAccount": {
     "title": "Konto löschen",
     "warning": "Dies kann nicht rückgängig gemacht werden",
-    "description": "Ihr Übungstagebuch, Ihre Stücke, Ziele, Pläne, veröffentlichten Vorlagen und Ihr Profil werden von unserem Server und von diesem Gerät gelöscht.",
-    "scorebook": "Noten, die Sie in Scorebook hochgeladen haben, werden getrennt gespeichert und nicht gelöscht. Schreiben Sie an privacy@mirubato.com, um sie entfernen zu lassen.",
+    "description": "Ihr Übungsbuch, Ihre Stücke, Ziele, Pläne, veröffentlichten Vorlagen und Ihr Profil werden von unserem Server und von diesem Gerät gelöscht.",
+    "scorebook": "Noten, Sammlungen und Favoriten in Scorebook werden getrennt gespeichert und nicht gelöscht. Um sie entfernen zu lassen, schreiben Sie von der E-Mail-Adresse dieses Kontos an privacy@mirubato.com, bevor Sie es löschen. Danach können wir sie Ihnen nicht mehr zuordnen.",
     "confirmLabel": "Geben Sie zur Bestätigung {{word}} ein:",
     "action": "Konto löschen",
-    "failed": "Ihr Konto konnte nicht gelöscht werden, und auf diesem Gerät wurde nichts geändert. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
-    "done": "Ihr Konto und seine Daten wurden gelöscht."
+    "failed": "Wir konnten nicht bestätigen, dass Ihr Konto gelöscht wurde. Auf diesem Gerät wurde nichts geändert. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+    "done": "Ihr Konto und Ihre Übungsdaten wurden gelöscht.",
+    "account": "Zu löschendes Konto: {{email}}",
+    "expired": "Ihr Konto wurde nicht gelöscht, weil Ihre Anmeldung abgelaufen ist. Melden Sie sich erneut an und versuchen Sie es noch einmal."
   }
 }

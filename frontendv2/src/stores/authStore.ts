@@ -1,8 +1,9 @@
+import { isAxiosError } from 'axios'
 import { create } from 'zustand'
 import { authApi, type User } from '../api/auth'
 import { useLogbookStore } from './logbookStore'
 import { usePlanningStore } from './planningStore'
-import { isSetAsideForOther, readUserId } from './logbookSyncState'
+import { isSetAsideForOther } from './logbookSyncState'
 import { userApi } from '../api/user'
 
 // Type for repertoire store to avoid circular imports
@@ -226,8 +227,22 @@ const clearDataBackups = (): void => {
   }
 }
 
-/** Set until the start page has told the person that the account is gone. */
+/**
+ * In sessionStorage, until the start page has told the person that the account
+ * is gone. In localStorage only for a moment, with the id of the account, to
+ * tell the other tabs.
+ */
 export const ACCOUNT_DELETED_KEY = 'mirubato:account-deleted'
+
+/** Whether the account is gone, although no answer to its deletion arrived. */
+async function isAccountGone(): Promise<boolean> {
+  try {
+    await authApi.getCurrentUser()
+    return false
+  } catch (error) {
+    return isAxiosError(error) && error.response?.status === 404
+  }
+}
 
 interface AuthState {
   user: User | null
@@ -245,8 +260,11 @@ interface AuthState {
   refreshAuth: () => Promise<void>
   /** Goes on without an account, after a token expired or another tab signed out. */
   endSession: () => Promise<void>
-  /** Deletes the account on the server, then everything about it here. */
-  deleteAccount: () => Promise<void>
+  /**
+   * Deletes the account that the person confirmed on the server, then
+   * everything about it here.
+   */
+  deleteAccount: (userId: string) => Promise<void>
   clearError: () => void
   syncUserPreferences: () => Promise<void>
 }
@@ -687,10 +705,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     resetWebSocketSync()
   },
 
-  deleteAccount: async () => {
-    const userId = readUserId()
+  deleteAccount: async userId => {
     // If this fails, nothing here may change: it would look like it worked
-    await userApi.deleteAccount()
+    try {
+      await userApi.deleteAccount(userId)
+    } catch (error) {
+      const wasAnswered = isAxiosError(error) && error.response !== undefined
+      if (wasAnswered || !(await isAccountGone())) throw error
+    }
 
     await get().endSession()
     const keys = Array.from({ length: localStorage.length }, (_, index) =>
@@ -700,6 +722,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (!key || key === 'i18nextLng') continue
       if (!isSetAsideForOther(key, userId)) localStorage.removeItem(key)
     }
+    // The other tabs still hold the data in memory and could save it again
+    localStorage.setItem(ACCOUNT_DELETED_KEY, userId)
+    localStorage.removeItem(ACCOUNT_DELETED_KEY)
     sessionStorage.setItem(ACCOUNT_DELETED_KEY, 'true')
   },
 

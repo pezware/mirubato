@@ -40,10 +40,12 @@
     "title": "Delete account",
     "warning": "This cannot be undone",
     "description": "Your practice log, pieces, goals, plans, published templates and profile are deleted from our server and from this device.",
-    "scorebook": "Sheet music you uploaded to Scorebook is stored separately and is not deleted. Write to privacy@mirubato.com to have it removed.",
+    "scorebook": "Sheet music, collections and favorites in Scorebook are stored separately and are not deleted. To have them removed, write to privacy@mirubato.com from this account's email address before you delete it. Afterwards we can't tell which ones are yours.",
     "confirmLabel": "Type {{word}} to confirm:",
     "action": "Delete account",
-    "failed": "Your account could not be deleted, and nothing was changed on this device. Check your connection and try again.",
-    "done": "Your account and its data have been deleted."
+    "failed": "We could not confirm that your account was deleted. Nothing was changed on this device. Check your connection and try again.",
+    "done": "Your account and its practice data have been deleted.",
+    "account": "Account to delete: {{email}}",
+    "expired": "Your account was not deleted, because your sign-in has expired. Sign in again and retry."
   }
 }

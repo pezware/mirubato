@@ -6,7 +6,7 @@ import {
   Navigate,
   useLocation,
 } from 'react-router-dom'
-import { useAuthStore } from './stores/authStore'
+import { ACCOUNT_DELETED_KEY, useAuthStore } from './stores/authStore'
 import { useLogbookStore } from './stores/logbookStore'
 import { readUserId } from './stores/logbookSyncState'
 import { useRepertoireStore } from './stores/repertoireStore'
@@ -160,7 +160,11 @@ function App() {
   // Follow another tab that signs out or in, so that this one doesn't go on
   // with the data of the account before
   useEffect(() => {
-    const followOtherTab = async ({ key }: StorageEvent) => {
+    const followOtherTab = async ({ key, newValue }: StorageEvent) => {
+      if (key === ACCOUNT_DELETED_KEY && newValue) {
+        window.location.replace('/')
+        return
+      }
       if (key !== 'mirubato:user' && key !== null) return
       const { user, endSession } = useAuthStore.getState()
       const storedId = readUserId()

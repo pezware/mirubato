@@ -66,7 +66,7 @@
   "signOutDescription": "Cierra sesión de tu cuenta. Tus datos permanecerán sincronizados y disponibles cuando vuelvas a iniciar sesión.",
   "signedOut": "Has cerrado sesión",
   "signOutError": "Error al cerrar sesión",
-  "deleteAccountDescription": "Elimina permanentemente tu cuenta y todos los datos asociados. Esta acción no se puede deshacer.",
+  "deleteAccountDescription": "Elimina permanentemente tu cuenta y tus datos de práctica. Esta acción no se puede deshacer.",
   "deleteAccount": "Eliminar Cuenta",
   "anonymousUsage": {
     "title": "Usar sin cuenta",

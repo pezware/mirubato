@@ -4,7 +4,7 @@ import { authMiddleware, validateBody, type Variables } from '../middleware'
 import { DatabaseHelpers } from '../../utils/database'
 import { saveSyncRecords } from '../../utils/syncStore'
 import { schemas } from '../../utils/validation'
-import { NotFoundError, InternalError } from '@mirubato/workers-utils'
+import { APIError, InternalError, NotFoundError } from '@mirubato/workers-utils'
 
 export const userHandler = new Hono<{ Bindings: Env; Variables: Variables }>()
 
@@ -104,10 +104,17 @@ userHandler.put(
 
 /**
  * Delete user account
- * DELETE /api/user/me
+ * DELETE /api/user/me?userId=<the account that the person confirmed>
  */
 userHandler.delete('/me', async c => {
   const userId = c.get('userId') as string
+
+  // Another tab can switch the account after the person has confirmed
+  const confirmedId = c.req.query('userId')
+  if (confirmedId !== undefined && confirmedId !== userId) {
+    throw new APIError('Signed in to another account', 409)
+  }
+
   const db = new DatabaseHelpers(c.env.DB)
 
   try {

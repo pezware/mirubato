@@ -133,7 +133,7 @@ export function AccountTab() {
             <p className="text-sm text-morandi-stone-600">
               {t(
                 'profile:deleteAccountDescription',
-                'Permanently delete your account and all associated data. This action cannot be undone.'
+                'Permanently delete your account and your practice data. This action cannot be undone.'
               )}
             </p>
             <Button variant="danger" onClick={() => setShowDeleteModal(true)}>
