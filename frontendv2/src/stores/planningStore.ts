@@ -18,7 +18,7 @@ import type { SyncEvent, WebSocketSync } from '../services/webSocketSync'
 import { nextEditTime } from '@mirubato/utils'
 import { isAxiosError } from 'axios'
 import { readSynced, readUserId } from './logbookSyncState'
-import { unsentChanges } from './unsentChanges'
+import { mergeWithServer, unsentChanges } from './unsentChanges'
 
 export const RECURRENCE_WEEKDAYS = [
   'MO',
@@ -1222,17 +1222,17 @@ const takeForAccount = <
 }
 
 /** The server's records, with what has changed here and is not there yet. */
-const mergeWithServer = <T extends { id: string; deletedAt?: string | null }>(
+const mergeUnsent = <T extends { id: string; deletedAt?: string | null }>(
   fromServer: T[],
   before: Map<string, T>,
   now: Map<string, T>,
   unsent: T[]
 ): Map<string, T> => {
-  const merged = new Map(fromServer.map(record => [record.id, record]))
-  for (const [id, record] of now) {
-    if (before.get(id) !== record) merged.set(id, record)
-  }
-  for (const id of before.keys()) if (!now.has(id)) merged.delete(id)
+  const merged = mergeWithServer(
+    new Map(fromServer.map(record => [record.id, record])),
+    before,
+    now
+  )
   for (const record of unsent) {
     if (record.deletedAt) merged.delete(record.id)
     else merged.set(record.id, record)
@@ -1326,13 +1326,13 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
 
       const owner = userId ? { user_id: userId } : {}
       const now = get()
-      const plansMap = mergeWithServer(
+      const plansMap = mergeUnsent(
         pulled.plans.map(plan => ({ ...plan, ...owner })),
         before.plansMap,
         now.plansMap,
         unsentPlans.list(userId)
       )
-      const occurrencesMap = mergeWithServer(
+      const occurrencesMap = mergeUnsent(
         pulled.occurrences.map(occurrence => ({ ...occurrence, ...owner })),
         before.occurrencesMap,
         now.occurrencesMap,

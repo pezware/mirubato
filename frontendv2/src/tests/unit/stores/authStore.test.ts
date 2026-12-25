@@ -13,6 +13,9 @@ const initialAuthState = {
 // Mock the API modules
 vi.mock('../../../api/auth')
 vi.mock('../../../api/user')
+vi.mock('../../../api/repertoire', () => ({
+  repertoireApi: { list: vi.fn(async () => ({ items: [] })) },
+}))
 vi.mock('../../../stores/logbookStore')
 
 // Import after mocks

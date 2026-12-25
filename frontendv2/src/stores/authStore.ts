@@ -16,6 +16,7 @@ interface RepertoireStoreType {
   repertoire: Map<string, unknown>
   goals: Map<string, unknown>
   scoreMetadataCache: Map<string, unknown>
+  setLocalMode: (isLocal: boolean) => void
   syncLocalData: () => Promise<void>
 }
 
@@ -330,6 +331,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         console.warn('Could not set local mode after logout:', error)
       }
 
+      ;(await getRepertoireStore()).setLocalMode(true)
+
       // Ensure WebSocket offline queue is cleared after logout to prevent cross-user leakage
       try {
         const { resetWebSocketSync } = await import('../services/webSocketSync')
@@ -347,6 +350,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     useLogbookStore.getState()?.setLocalMode?.(true)
     useLogbookStore.getState()?.disableRealtimeSync?.()
     usePlanningStore.getState()?.setLocalMode?.(true)
+    ;(await getRepertoireStore()).setLocalMode(true)
     const { resetWebSocketSync } = await import('../services/webSocketSync')
     resetWebSocketSync()
   },

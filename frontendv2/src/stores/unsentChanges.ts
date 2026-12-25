@@ -57,6 +57,23 @@ export function unsentChanges<T extends SyncedRecord>(kind: string) {
   }
 }
 
+/** The server's records, with what has changed here since they were asked for. */
+export function mergeWithServer<T>(
+  fromServer: Map<string, T>,
+  before: Map<string, T>,
+  now: Map<string, T>
+): Map<string, T> {
+  const merged = new Map(fromServer)
+  for (const [id, record] of now) {
+    // By content, since loading from storage makes new objects
+    if (JSON.stringify(before.get(id)) !== JSON.stringify(record)) {
+      merged.set(id, record)
+    }
+  }
+  for (const id of before.keys()) if (!now.has(id)) merged.delete(id)
+  return merged
+}
+
 const ownerOf = (key: string): string | null => {
   if (!key.startsWith(PREFIX)) return null
   const rest = key.slice(PREFIX.length)

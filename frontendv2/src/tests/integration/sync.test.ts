@@ -11,6 +11,9 @@ import { getWebSocketSync } from '../../services/webSocketSync'
 import { createMockWebSocketSync } from '../mocks/webSocketMock'
 
 // Mock dependencies
+vi.mock('../../api/repertoire', () => ({
+  repertoireApi: { list: vi.fn(async () => ({ items: [] })) },
+}))
 vi.mock('../../api/auth')
 vi.mock('../../api/logbook')
 vi.mock('../../api/user')
