@@ -16,6 +16,7 @@ vi.mock('@/api/repertoire', () => ({
   repertoireApi: { update: vi.fn().mockResolvedValue(undefined) },
 }))
 
+import { repertoireApi } from '@/api/repertoire'
 import { useRepertoireStore } from '../repertoireStore'
 
 const scoreId = 'sonata-mozart'
@@ -70,6 +71,24 @@ describe('repertoireStore status changes (issue #602)', () => {
         .getState()
         .initializeGoalWithHistory(scoreId, 'practice_time')
     ).resolves.toBe(30)
+  })
+
+  it('sends cleared notes, and leaves notes alone in other changes', async () => {
+    useRepertoireStore.setState({ isLocalMode: false })
+    const update = vi.mocked(repertoireApi.update)
+
+    await useRepertoireStore
+      .getState()
+      .updateRepertoire(scoreId, { personalNotes: '' })
+    expect(update).toHaveBeenLastCalledWith(
+      scoreId,
+      expect.objectContaining({ personalNotes: '' })
+    )
+
+    await useRepertoireStore
+      .getState()
+      .updateRepertoire(scoreId, { difficultyRating: 3 })
+    expect(update.mock.lastCall?.[1].personalNotes).toBeUndefined()
   })
 
   it('advances practice goals for practice only', async () => {

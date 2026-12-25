@@ -560,26 +560,39 @@ export default function ManualEntryForm({
         mergedMetadata.planOccurrenceId = planMetadata.planOccurrenceId
       }
 
-      const entryData = {
+      // Only what the form shows
+      const shownFields = {
         timestamp: selectedDate.toISOString(),
         duration: Math.max(1, duration), // Ensure minimum duration of 1
         type,
         instrument,
-        pieces: pieces
-          .filter(p => p.title) // Only include pieces with titles
-          .map(p => ({
-            title: p.title,
-            composer: p.composer ? p.composer : null, // Convert empty string to null
-          })),
+        // Only include pieces with titles
+        pieces: pieces.flatMap((p, index) => {
+          if (!p.title) return []
+          const { title } = p
+          const composer = p.composer ? p.composer : null // Convert empty string to null
+          const before = entry?.pieces?.[index]
+          if (!before) return [{ title, composer }]
+
+          // The id is made from the title and composer
+          const { id, ...rest } = before
+          const isSamePiece =
+            title === before.title && composer === (before.composer || null)
+          return [{ ...rest, ...(isSamePiece && { id }), title, composer }]
+        }),
         techniques: techniques.length > 0 ? techniques : [],
-        goalIds: [],
         notes: notes ? notes : null, // Convert empty string to null for D1 compatibility
-        mood: null, // Mood feature removed for better mobile UX
         tags: tags.length > 0 ? tags : [],
-        metadata: mergedMetadata as LogbookEntry['metadata'],
         // If we have a scoreId from initialPieces (from piece detail page), include it
         ...(initialPieces &&
           initialPieces[0]?.scoreId && { scoreId: initialPieces[0].scoreId }),
+      }
+
+      const entryData = {
+        ...shownFields,
+        goalIds: [],
+        mood: null, // Mood feature removed for better mobile UX
+        metadata: mergedMetadata as LogbookEntry['metadata'],
       }
 
       // Validate form data before submission
@@ -590,9 +603,24 @@ export default function ManualEntryForm({
       }
 
       if (entry) {
-        // When updating, only send the fields that should be updated
-        // Don't send createdAt or other fields that shouldn't change
-        await updateEntry(entry.id, entryData)
+        // The entry keeps the rest, such as its goals and practice plan
+        const [before] = entry.pieces ?? []
+        const [after] = shownFields.pieces
+        const getScoreId = (piece?: LogbookEntry['pieces'][number]) =>
+          generateNormalizedScoreId(piece?.title ?? '', piece?.composer)
+        // Its link to a piece by name must not stay with the old name
+        const hasOldLink =
+          entry.scoreId !== undefined &&
+          isSameScore(entry.scoreId, getScoreId(before)) &&
+          !isSameScore(entry.scoreId, getScoreId(after))
+        await updateEntry(entry.id, {
+          ...shownFields,
+          ...(hasOldLink && {
+            scoreId: undefined,
+            scoreTitle: undefined,
+            scoreComposer: undefined,
+          }),
+        })
       } else {
         // For new entries, check for duplicates BEFORE creating the entry
         // Skip the prompt if we have initialPieces (coming from piece detail page)
