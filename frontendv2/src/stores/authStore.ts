@@ -239,6 +239,8 @@ interface AuthState {
   googleLogin: (credential: string) => Promise<void>
   logout: () => Promise<void>
   refreshAuth: () => Promise<void>
+  /** Goes on without an account, after a token expired or another tab signed out. */
+  endSession: () => Promise<void>
   clearError: () => void
   syncUserPreferences: () => Promise<void>
 }
@@ -324,16 +326,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           planningStore.setLocalMode(false)
         }
 
-        // Push local entries to server before WebSocket sync
+        // Sync the logbook before the live connection starts
         // This ensures local-first data is preserved
-        if (logbookStore.pushLocalEntriesToServer) {
+        if (logbookStore.syncWithServer) {
           try {
-            const pushResult = await logbookStore.pushLocalEntriesToServer()
+            const pushResult = await logbookStore.syncWithServer()
             console.log(
-              `📤 Pushed ${pushResult.pushed} local entries to server (${pushResult.failed} failed)`
+              `📤 Synced the logbook: ${pushResult.pushed} changes sent (${pushResult.failed} failed)`
             )
           } catch (error) {
-            console.warn('Failed to push local entries to server:', error)
+            console.warn('Failed to sync the logbook:', error)
             // Continue - this shouldn't block authentication
           }
         }
@@ -443,15 +445,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             )
           }
 
-          // Push local entries to server before WebSocket sync
-          if (logbookStore.pushLocalEntriesToServer) {
+          // Sync the logbook before the live connection starts
+          if (logbookStore.syncWithServer) {
             try {
-              const pushResult = await logbookStore.pushLocalEntriesToServer()
+              const pushResult = await logbookStore.syncWithServer()
               console.log(
-                `📤 Pushed ${pushResult.pushed} local entries to server (${pushResult.failed} failed)`
+                `📤 Synced the logbook: ${pushResult.pushed} changes sent (${pushResult.failed} failed)`
               )
             } catch (error) {
-              console.warn('Failed to push local entries to server:', error)
+              console.warn('Failed to sync the logbook:', error)
             }
           }
 
@@ -668,6 +670,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
+  endSession: async () => {
+    set({ user: null, isAuthenticated: false, isAuthInitialized: true })
+
+    // Keep the data here, and stop receiving that of the account
+    useLogbookStore.getState()?.setLocalMode?.(true)
+    useLogbookStore.getState()?.disableRealtimeSync?.()
+    usePlanningStore.getState()?.setLocalMode?.(true)
+    const { resetWebSocketSync } = await import('../services/webSocketSync')
+    resetWebSocketSync()
+  },
+
   refreshAuth: async () => {
     // If there's already a refresh in progress, return the existing promise
     const existingPromise = get().refreshPromise
@@ -683,9 +696,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     // Create a new refresh promise
     const refreshPromise = (async () => {
+      // Another account can sign in before the answer arrives
+      const isOutdated = () => localStorage.getItem('auth-token') !== token
+      const startAgain = () => {
+        set({ refreshPromise: null, isLoading: false })
+        return get().refreshAuth()
+      }
+
       set({ isLoading: true })
       try {
         const user = await authApi.getCurrentUser()
+        if (isOutdated()) return startAgain()
 
         // Store user info in localStorage for WebSocket sync
         localStorage.setItem('mirubato:user', JSON.stringify(user))
@@ -697,10 +718,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           isAuthInitialized: true,
           refreshPromise: null,
         })
-
-        // Clear lastSyncTime to force full sync on WebSocket connection
-        localStorage.removeItem('mirubato:lastSyncTime')
-        localStorage.removeItem('mirubato:lastSeq')
 
         // Set to online mode when authenticated
         try {
@@ -729,16 +746,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             planningStore.setLocalMode(false)
           }
 
-          // Push local entries to server before WebSocket sync
+          // Sync the logbook before the live connection starts
           // This ensures local-first data is preserved
-          if (logbookStore.pushLocalEntriesToServer) {
+          if (logbookStore.syncWithServer) {
             try {
-              const pushResult = await logbookStore.pushLocalEntriesToServer()
+              const pushResult = await logbookStore.syncWithServer()
               console.log(
-                `📤 Pushed ${pushResult.pushed} local entries to server (${pushResult.failed} failed)`
+                `📤 Synced the logbook: ${pushResult.pushed} changes sent (${pushResult.failed} failed)`
               )
             } catch (error) {
-              console.warn('Failed to push local entries to server:', error)
+              console.warn('Failed to sync the logbook:', error)
               // Continue - this shouldn't block authentication
             }
           }
@@ -781,6 +798,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           // Continue - auth refresh was successful even if sync failed
         }
       } catch {
+        if (localStorage.getItem('auth-token') && isOutdated()) {
+          return startAgain()
+        }
         // Token is invalid, clear auth state
         localStorage.removeItem('auth-token')
         localStorage.removeItem('refresh-token')

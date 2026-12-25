@@ -116,8 +116,8 @@ export class DatabaseHelpers {
       return result
     } catch (error) {
       console.error('Error fetching sync data:', error)
-      // Return empty result set instead of throwing
-      return { results: [], success: true, meta: {} }
+      // An empty result would look like an account without data
+      throw error
     }
   }
 

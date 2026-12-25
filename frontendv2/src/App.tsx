@@ -1,4 +1,4 @@
-import { useEffect, lazy, Suspense } from 'react'
+import { useEffect, useRef, lazy, Suspense } from 'react'
 import {
   BrowserRouter as Router,
   Routes,
@@ -8,6 +8,7 @@ import {
 } from 'react-router-dom'
 import { useAuthStore } from './stores/authStore'
 import { useLogbookStore } from './stores/logbookStore'
+import { readUserId } from './stores/logbookSyncState'
 import { useRepertoireStore } from './stores/repertoireStore'
 import { AutoLoggingProvider } from './modules/auto-logging'
 import { runLowercaseMigration } from './utils/migrations/lowercaseMigration'
@@ -41,14 +42,27 @@ const PageLoader = () => (
   </div>
 )
 
+// A page change fetches everything again only if this long has passed
+const REFRESH_INTERVAL = 5 * 60_000
+
 // Component to handle route changes and refresh auth status
 function RouteChangeHandler({ children }: { children: React.ReactNode }) {
   const location = useLocation()
   const { refreshAuth } = useAuthStore()
 
+  const lastRefresh = useRef(0)
+
   useEffect(() => {
-    // Refresh auth status on route change to ensure UI is in sync
-    refreshAuth()
+    if (Date.now() - lastRefresh.current > REFRESH_INTERVAL) {
+      lastRefresh.current = Date.now()
+      refreshAuth()
+      return
+    }
+    // Send what could not be sent before, if there is anything
+    useLogbookStore
+      .getState()
+      .pushLocalEntriesToServer()
+      .catch(error => console.warn('Could not send changes yet:', error))
   }, [location.pathname, refreshAuth])
 
   return <>{children}</>
@@ -141,6 +155,21 @@ function App() {
       isMounted = false
     }
   }, [refreshAuth, enableRealtimeSync, enableRepertoireSync])
+
+  // Follow another tab that signs out or in, so that this one doesn't go on
+  // with the data of the account before
+  useEffect(() => {
+    const followOtherTab = async ({ key }: StorageEvent) => {
+      if (key !== 'mirubato:user' && key !== null) return
+      const { user, endSession } = useAuthStore.getState()
+      const storedId = readUserId()
+      if (storedId === (user?.id ?? null)) return
+      if (user) await endSession()
+      if (storedId) await refreshAuth()
+    }
+    window.addEventListener('storage', followOtherTab)
+    return () => window.removeEventListener('storage', followOtherTab)
+  }, [refreshAuth])
 
   // Show loading screen while auth is being determined
   if (!isAuthInitialized) {

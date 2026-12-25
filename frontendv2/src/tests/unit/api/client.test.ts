@@ -299,6 +299,36 @@ describe('API Client', () => {
         expect(localStorage.removeItem).toHaveBeenCalledWith('refresh-token')
       })
 
+      it('should keep the tokens when the refused one is no longer used', async () => {
+        let capturedErrorHandler: (error: unknown) => Promise<unknown>
+
+        vi.doMock('axios', () => ({
+          default: {
+            create: vi.fn(() => ({
+              interceptors: {
+                request: { use: vi.fn() },
+                response: {
+                  use: vi.fn((_success, error) => {
+                    capturedErrorHandler = error
+                  }),
+                },
+              },
+              get: vi.fn(),
+            })),
+          },
+        }))
+        await import('../../../api/client')
+        vi.mocked(localStorage.getItem).mockReturnValue('of-ben')
+        vi.mocked(localStorage.removeItem).mockClear()
+
+        const error = {
+          response: { status: 401 },
+          config: { headers: { Authorization: 'Bearer of-anna' } },
+        }
+        await expect(capturedErrorHandler!(error)).rejects.toEqual(error)
+        expect(localStorage.removeItem).not.toHaveBeenCalled()
+      })
+
       it('should redirect on 401 for protected routes', async () => {
         let capturedErrorHandler: (error: unknown) => Promise<unknown>
 

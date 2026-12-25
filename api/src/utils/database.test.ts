@@ -130,7 +130,7 @@ describe('DatabaseHelpers', () => {
       )
     })
 
-    it('should handle database errors gracefully', async () => {
+    it('should not hide a database error', async () => {
       mockDb.prepare = vi.fn(
         () =>
           ({
@@ -139,9 +139,9 @@ describe('DatabaseHelpers', () => {
           }) as unknown as D1PreparedStatement
       )
 
-      const result = await dbHelpers.getSyncData('user-123')
-
-      expect(result).toEqual({ results: [], success: true, meta: {} })
+      await expect(dbHelpers.getSyncData('user-123')).rejects.toThrow(
+        'Database error'
+      )
     })
   })
 

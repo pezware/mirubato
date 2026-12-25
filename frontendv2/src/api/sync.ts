@@ -8,9 +8,14 @@ export interface SyncData {
   timestamp: string
 }
 
+export interface EntryDeletion {
+  id: string
+  deletedAt: string
+}
+
 export interface SyncChanges {
   changes: {
-    entries: LogbookEntry[]
+    entries: Array<LogbookEntry | EntryDeletion>
     goals: Goal[]
   }
   lastSyncToken?: string
@@ -23,6 +28,12 @@ export interface SyncResult {
     entityId: string
     localVersion: number
     remoteVersion: number
+  }>
+  /** Copies that lost: to a newer edit, or to a deletion. */
+  rejected?: Array<{
+    entityId: string
+    entityType: string
+    reason: 'stale' | 'deleted'
   }>
 }
 

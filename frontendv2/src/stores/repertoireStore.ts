@@ -8,6 +8,7 @@ import { goalsApi, Goal, CreateGoalInput } from '@/api/goals'
 import { logbookApi, LogbookEntry } from '@/api/logbook'
 import { showToast } from '@/utils/toastManager'
 import { nanoid } from 'nanoid'
+import { nextEditTime } from '@mirubato/utils'
 import i18n from 'i18next'
 import { normalizeRepertoireIds } from '@/utils/migrations/normalizeRepertoireIds'
 import { isRepertoireNormalizationComplete } from '@/utils/migrations/scoreIdNormalization'
@@ -708,6 +709,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
         entriesWithScore.forEach(entry => {
           const updatedEntry = {
             ...entry,
+            updatedAt: nextEditTime({ ...entry }),
             scoreId: undefined, // Remove scoreId reference
             scoreTitle: pieceTitle,
             scoreComposer: pieceComposer,

@@ -294,19 +294,7 @@ export function DataTab() {
     try {
       // Import logbook entries
       if (importPreview.logbook?.length > 0) {
-        const existingEntries = safeParseJson<LogbookEntry[]>(
-          'mirubato:logbook:entries',
-          []
-        )
-        const existingIds = new Set(existingEntries.map(e => e.id))
-        const newEntries = importPreview.logbook.filter(
-          e => !existingIds.has(e.id)
-        )
-        const mergedEntries = [...existingEntries, ...newEntries]
-        localStorage.setItem(
-          'mirubato:logbook:entries',
-          JSON.stringify(mergedEntries)
-        )
+        await useLogbookStore.getState().importEntries(importPreview.logbook)
       }
 
       // Import goals
@@ -378,21 +366,18 @@ export function DataTab() {
       // If user is logged in, sync imported data to server
       if (isAuthenticated && localStorage.getItem('auth-token')) {
         try {
-          const allEntries = safeParseJson<LogbookEntry[]>(
-            'mirubato:logbook:entries',
-            []
-          )
           const allGoals = safeParseJson<LogbookGoal[]>(
             'mirubato:logbook:goals',
             []
           )
-
-          await syncApi.push({
-            changes: {
-              entries: allEntries,
-              goals: allGoals,
-            },
+          useLogbookStore.setState({
+            goalsMap: new Map(allGoals.map(goal => [goal.id, goal])),
+            goals: allGoals,
           })
+          const { loadEntries, syncWithServer } = useLogbookStore.getState()
+          await loadEntries()
+          const { failed } = await syncWithServer()
+          if (failed > 0) throw new Error(`${failed} records were refused`)
         } catch (syncError) {
           console.warn('Could not sync imported data to server:', syncError)
           showToast(

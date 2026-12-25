@@ -289,6 +289,30 @@ describe('SyncCoordinator on a real D1 database', () => {
       return tablet.received
     }
 
+    it('has a device ask again for what was saved during a catch-up', async () => {
+      const phone = connect('phone')
+      const internals = coordinator as unknown as {
+        streamSyncData: (options: { entityType: string }) => Promise<unknown>
+      }
+      const stream = internals.streamSyncData.bind(coordinator)
+      vi.spyOn(internals, 'streamSyncData').mockImplementation(
+        async options => {
+          const result = await stream(options)
+          if (options.entityType === 'logbook_entry') {
+            await phone.send({ type: 'ENTRY_CREATED', entry: entry('e1', T1) })
+            await phone.send({
+              type: 'PIECE_ADDED',
+              piece: piece('Nocturne', T1),
+            })
+          }
+          return result
+        }
+      )
+
+      const { lastSeq } = (await sync()).at(-1) as { lastSeq: number }
+      expect(lastSeq).toBeLessThan((await stored())[0].seq)
+    })
+
     it('sends entries, deletions and pieces, whatever order they were saved in', async () => {
       const phone = connect('phone')
       await phone.send({ type: 'PIECE_ADDED', piece: piece('Nocturne', T1) })

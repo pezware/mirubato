@@ -390,6 +390,47 @@ describe('sync safety on a real D1 database', () => {
     expect(entries.find(e => e.id === 'e1')?.notes).toBe(`notes at ${T3}`)
   })
 
+  it('lists pieces with the practice of entries that still exist', async () => {
+    const played = (id: string, scoreId: string, extra: Json = {}) =>
+      entry(id, T1, { scoreId, ...extra })
+    await push({
+      entries: [
+        played('e1', 'nocturne-chopin'),
+        played('e2', 'nocturne-chopin', { duration: 15, timestamp: T2 }),
+        played('e3', 'nocturne-chopin'),
+        played('e4', 'nocturne-chopin', { type: 'status_change' }),
+        played('e5', 'gigue-bach'),
+      ],
+    })
+    await push({ entries: [{ id: 'e3', deletedAt: T2 }] })
+    await database.db.batch(
+      ['nocturne-chopin', 'etude-czerny'].map((scoreId, index) =>
+        database.db
+          .prepare(
+            `INSERT INTO user_repertoire (id, user_id, score_id, created_at, updated_at)
+             VALUES (?, ?, ?, 0, ?)`
+          )
+          .bind(`r${index}`, TEST_USER_ID, scoreId, index)
+      )
+    )
+
+    const response = await repertoireHandler.request(
+      '/',
+      {},
+      { DB: database.db, ENVIRONMENT: 'test' }
+    )
+    const { items } = (await response.json()) as { items: Json[] }
+    expect(items).toMatchObject([
+      { scoreId: 'etude-czerny', practiceCount: 0, totalPracticeTime: 0 },
+      {
+        scoreId: 'nocturne-chopin',
+        practiceCount: 2,
+        totalPracticeTime: 45,
+        lastPracticed: Date.parse(T2),
+      },
+    ])
+  })
+
   describe('edits made on the server', () => {
     it('renames a piece, and a stale copy does not undo it', async () => {
       await push({ entries: [entry('e1', T1)] })

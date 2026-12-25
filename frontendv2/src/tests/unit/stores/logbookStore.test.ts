@@ -669,6 +669,8 @@ describe('logbookStore', () => {
 
     describe('Real-time sync events', () => {
       beforeEach(() => {
+        // A connection that an earlier test opened belongs to its account
+        useLogbookStore.getState().disableRealtimeSync()
         act(() => {
           useLogbookStore.setState({
             isRealtimeSyncEnabled: true,
@@ -774,7 +776,11 @@ describe('logbookStore', () => {
 
         const state = useLogbookStore.getState()
         expect(state.entriesMap.has('remote-entry-1')).toBe(true)
-        expect(state.entriesMap.get('remote-entry-1')).toEqual(newEntry)
+        expect(state.entriesMap.get('remote-entry-1')).toMatchObject({
+          id: newEntry.id,
+          duration: newEntry.duration,
+          updatedAt: new Date(newEntry.updatedAt).toISOString(),
+        })
       })
 
       it('should not overwrite newer local entries', () => {
@@ -812,6 +818,9 @@ describe('logbookStore', () => {
           useLogbookStore.setState({
             entriesMap: new Map([[existingEntry.id, existingEntry]]),
           })
+        })
+        localStorageData['mirubato:logbook:synced'] = JSON.stringify({
+          entries: { [existingEntry.id]: existingEntry.updatedAt },
         })
 
         act(() => {

@@ -73,18 +73,23 @@ repertoireHandler.get('/', async c => {
     // Get all repertoire items for the user
     const repertoire = await c.env.DB.prepare(
       `
-        SELECT 
-          r.*,
-          COUNT(DISTINCT json_extract(sd.data, '$.id')) as practice_count,
-          SUM(json_extract(sd.data, '$.duration')) as total_practice_time,
-          MAX(json_extract(sd.data, '$.timestamp')) as last_practiced
+        WITH practice AS (
+          SELECT
+            json_extract(sd.data, '$.scoreId') as score_id,
+            COUNT(*) as practice_count,
+            SUM(json_extract(sd.data, '$.duration')) as total_practice_time,
+            MAX(json_extract(sd.data, '$.timestamp')) as last_practiced
+          FROM sync_data sd
+          WHERE sd.user_id = ?1
+            AND sd.entity_type = 'logbook_entry'
+            AND sd.deleted_at IS NULL
+            AND ${IS_PRACTICE_ENTRY}
+          GROUP BY 1
+        )
+        SELECT r.*, p.practice_count, p.total_practice_time, p.last_practiced
         FROM user_repertoire r
-        LEFT JOIN sync_data sd ON sd.user_id = r.user_id
-          AND json_extract(sd.data, '$.scoreId') = r.score_id
-          AND sd.entity_type = 'logbook_entry'
-          AND ${IS_PRACTICE_ENTRY}
-        WHERE r.user_id = ?
-        GROUP BY r.id
+        LEFT JOIN practice p ON p.score_id = r.score_id
+        WHERE r.user_id = ?1
         ORDER BY r.updated_at DESC
       `
     )
@@ -138,6 +143,7 @@ repertoireHandler.get('/:scoreId/stats', async c => {
         LEFT JOIN sync_data sd ON sd.user_id = r.user_id
           AND json_extract(sd.data, '$.scoreId') = r.score_id
           AND sd.entity_type = 'logbook_entry'
+          AND sd.deleted_at IS NULL
           AND ${IS_PRACTICE_ENTRY}
         WHERE r.user_id = ? AND r.score_id = ?
         GROUP BY r.id
@@ -161,6 +167,7 @@ repertoireHandler.get('/:scoreId/stats', async c => {
         WHERE sd.user_id = ? 
           AND json_extract(sd.data, '$.scoreId') = ?
           AND sd.entity_type = 'logbook_entry'
+          AND sd.deleted_at IS NULL
           AND ${IS_PRACTICE_ENTRY}
         ORDER BY json_extract(sd.data, '$.timestamp') DESC
         LIMIT 50
