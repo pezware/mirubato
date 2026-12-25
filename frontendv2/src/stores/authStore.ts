@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { authApi, type User } from '../api/auth'
 import { useLogbookStore } from './logbookStore'
 import { usePlanningStore } from './planningStore'
+import { isSetAsideForOther, readUserId } from './logbookSyncState'
 import { userApi } from '../api/user'
 
 // Type for repertoire store to avoid circular imports
@@ -225,6 +226,9 @@ const clearDataBackups = (): void => {
   }
 }
 
+/** Set until the start page has told the person that the account is gone. */
+export const ACCOUNT_DELETED_KEY = 'mirubato:account-deleted'
+
 interface AuthState {
   user: User | null
   isAuthenticated: boolean
@@ -241,6 +245,8 @@ interface AuthState {
   refreshAuth: () => Promise<void>
   /** Goes on without an account, after a token expired or another tab signed out. */
   endSession: () => Promise<void>
+  /** Deletes the account on the server, then everything about it here. */
+  deleteAccount: () => Promise<void>
   clearError: () => void
   syncUserPreferences: () => Promise<void>
 }
@@ -679,6 +685,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     usePlanningStore.getState()?.setLocalMode?.(true)
     const { resetWebSocketSync } = await import('../services/webSocketSync')
     resetWebSocketSync()
+  },
+
+  deleteAccount: async () => {
+    const userId = readUserId()
+    // If this fails, nothing here may change: it would look like it worked
+    await userApi.deleteAccount()
+
+    await get().endSession()
+    const keys = Array.from({ length: localStorage.length }, (_, index) =>
+      localStorage.key(index)
+    )
+    for (const key of keys) {
+      if (!key || key === 'i18nextLng') continue
+      if (!isSetAsideForOther(key, userId)) localStorage.removeItem(key)
+    }
+    sessionStorage.setItem(ACCOUNT_DELETED_KEY, 'true')
   },
 
   refreshAuth: async () => {

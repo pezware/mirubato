@@ -8,20 +8,10 @@ import {
   Shield,
   Trash2,
   AlertTriangle,
-  Clock,
   Check,
 } from 'lucide-react'
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  Modal,
-  ModalBody,
-  ModalFooter,
-  Input,
-  Button,
-} from '../ui'
+import { Card, CardContent, CardHeader, CardTitle, Input, Button } from '../ui'
+import { DeleteAccountModal } from '../privacy/DeleteAccountModal'
 import GoogleSignInButton from '../GoogleSignInButton'
 import { useAuthStore } from '../../stores/authStore'
 import { showToast } from '../../utils/toastManager'
@@ -35,8 +25,6 @@ export function AccountTab() {
   const [email, setEmail] = useState('')
   const [loginSuccess, setLoginSuccess] = useState(false)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
-  const [deleteConfirmation, setDeleteConfirmation] = useState('')
-  const [isDeleting, setIsDeleting] = useState(false)
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -57,57 +45,6 @@ export function AccountTab() {
     } catch (error) {
       console.error('Logout failed:', error)
       showToast(t('profile:signOutError', 'Failed to sign out'), 'error')
-    }
-  }
-
-  const handleDeleteAccount = async () => {
-    if (deleteConfirmation !== 'DELETE') {
-      showToast(
-        t(
-          'privacy:deleteConfirmationRequired',
-          'Please type DELETE to confirm'
-        ),
-        'error'
-      )
-      return
-    }
-
-    setIsDeleting(true)
-    try {
-      // Clear local storage
-      const keysToKeep = ['i18nextLng']
-      const allKeys = Object.keys(localStorage)
-      allKeys.forEach(key => {
-        if (!keysToKeep.includes(key)) {
-          localStorage.removeItem(key)
-        }
-      })
-
-      showToast(
-        t(
-          'privacy:dataDeleted',
-          'Your account deletion request has been submitted.'
-        ),
-        'success'
-      )
-
-      setShowDeleteModal(false)
-      setDeleteConfirmation('')
-
-      // Logout and redirect
-      await logout()
-      navigate('/')
-    } catch (error) {
-      console.error('Account deletion failed:', error)
-      showToast(
-        t(
-          'privacy:deleteFailed',
-          'Failed to process deletion request. Please try again.'
-        ),
-        'error'
-      )
-    } finally {
-      setIsDeleting(false)
     }
   }
 
@@ -206,87 +143,10 @@ export function AccountTab() {
           </CardContent>
         </Card>
 
-        {/* Delete Account Modal */}
-        <Modal
+        <DeleteAccountModal
           isOpen={showDeleteModal}
-          onClose={() => {
-            setShowDeleteModal(false)
-            setDeleteConfirmation('')
-          }}
-          title={t('privacy:deleteAccount.title', 'Delete Account')}
-          size="md"
-        >
-          <ModalBody>
-            <div className="space-y-4">
-              <div className="flex items-start gap-3 p-4 bg-red-50 rounded-lg border border-red-200">
-                <AlertTriangle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
-                <div>
-                  <h4 className="font-medium text-red-800 text-sm mb-1">
-                    {t(
-                      'privacy:deleteAccount.warning',
-                      'Permanent Account Deletion'
-                    )}
-                  </h4>
-                  <p className="text-xs text-red-700">
-                    {t(
-                      'privacy:deleteAccount.description',
-                      'This action cannot be undone. All your data will be permanently deleted.'
-                    )}
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-morandi-stone-700 mb-2">
-                  {t(
-                    'privacy:deleteAccount.confirmLabel',
-                    'Type "DELETE" to confirm:'
-                  )}
-                </label>
-                <Input
-                  value={deleteConfirmation}
-                  onChange={e => setDeleteConfirmation(e.target.value)}
-                  placeholder={t(
-                    'privacy:deleteAccount.placeholder',
-                    'Type DELETE to confirm'
-                  )}
-                  className="w-full"
-                />
-              </div>
-            </div>
-          </ModalBody>
-          <ModalFooter>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setShowDeleteModal(false)
-                setDeleteConfirmation('')
-              }}
-              disabled={isDeleting}
-            >
-              {t('common:cancel', 'Cancel')}
-            </Button>
-            <Button
-              variant="danger"
-              size="sm"
-              onClick={handleDeleteAccount}
-              disabled={isDeleting || deleteConfirmation !== 'DELETE'}
-            >
-              {isDeleting ? (
-                <>
-                  <Clock className="h-4 w-4 mr-2 animate-spin" />
-                  {t('common:processing', 'Processing...')}
-                </>
-              ) : (
-                <>
-                  <Trash2 className="h-4 w-4 mr-2" />
-                  {t('profile:deleteAccount', 'Delete Account')}
-                </>
-              )}
-            </Button>
-          </ModalFooter>
-        </Modal>
+          onClose={() => setShowDeleteModal(false)}
+        />
       </div>
     )
   }

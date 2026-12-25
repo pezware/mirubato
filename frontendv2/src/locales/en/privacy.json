@@ -35,5 +35,15 @@
     "title": "Privacy Questions?",
     "email": "Contact our Privacy Officer at privacy@mirubato.com",
     "response": "We respond within 48 hours"
+  },
+  "deleteAccount": {
+    "title": "Delete account",
+    "warning": "This cannot be undone",
+    "description": "Your practice log, pieces, goals, plans, published templates and profile are deleted from our server and from this device.",
+    "scorebook": "Sheet music you uploaded to Scorebook is stored separately and is not deleted. Write to privacy@mirubato.com to have it removed.",
+    "confirmLabel": "Type {{word}} to confirm:",
+    "action": "Delete account",
+    "failed": "Your account could not be deleted, and nothing was changed on this device. Check your connection and try again.",
+    "done": "Your account and its data have been deleted."
   }
 }

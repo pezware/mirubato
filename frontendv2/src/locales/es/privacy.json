@@ -35,5 +35,15 @@
     "title": "¿Preguntas sobre Privacidad?",
     "email": "Contacta a nuestro Oficial de Privacidad en privacy@mirubato.com",
     "response": "Respondemos en 48 horas"
+  },
+  "deleteAccount": {
+    "title": "Eliminar cuenta",
+    "warning": "Esta acción no se puede deshacer",
+    "description": "Tu diario de práctica, tus piezas, objetivos, planes, plantillas publicadas y tu perfil se eliminan de nuestro servidor y de este dispositivo.",
+    "scorebook": "Las partituras que subiste a Scorebook se guardan por separado y no se eliminan. Escribe a privacy@mirubato.com para que las borremos.",
+    "confirmLabel": "Escribe {{word}} para confirmar:",
+    "action": "Eliminar cuenta",
+    "failed": "No se pudo eliminar tu cuenta y no se cambió nada en este dispositivo. Comprueba tu conexión e inténtalo de nuevo.",
+    "done": "Tu cuenta y sus datos se han eliminado."
   }
 }

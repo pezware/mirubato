@@ -35,5 +35,15 @@
     "title": "隐私问题？",
     "email": "请联系我们的隐私专员：privacy@mirubato.com",
     "response": "我们会在 48 小时内回复"
+  },
+  "deleteAccount": {
+    "title": "删除账户",
+    "warning": "此操作无法撤销",
+    "description": "您的练习日志、曲目、目标、计划、已发布的模板和个人资料将从我们的服务器和此设备上删除。",
+    "scorebook": "您上传到 Scorebook 的乐谱是单独存储的，不会被删除。如需移除，请写信至 privacy@mirubato.com。",
+    "confirmLabel": "输入 {{word}} 以确认：",
+    "action": "删除账户",
+    "failed": "无法删除您的账户，此设备上的内容没有任何更改。请检查网络连接后重试。",
+    "done": "您的账户及其数据已删除。"
   }
 }

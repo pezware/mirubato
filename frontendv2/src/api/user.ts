@@ -47,4 +47,9 @@ export const userApi = {
     )
     return response.data
   },
+
+  /** Deletes the signed-in account and everything stored for it. */
+  deleteAccount: async (): Promise<void> => {
+    await apiClient.delete('/api/user/me')
+  },
 }

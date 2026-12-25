@@ -34,6 +34,7 @@ const Profile = lazy(() => import('./pages/Profile'))
 import ProtectedRoute from './components/ProtectedRoute'
 import { ToastProvider } from './components/ui/ToastProvider'
 import { PrivacyBanner } from './components/privacy/PrivacyBanner'
+import { AccountDeletedNotice } from './components/privacy/AccountDeletedNotice'
 
 // Loading component
 const PageLoader = () => (
@@ -184,6 +185,7 @@ function App() {
             <div className="min-h-screen bg-morandi-stone-100">
               <ToastProvider />
               <PrivacyBanner />
+              <AccountDeletedNotice />
               <Suspense fallback={<PageLoader />}>
                 <Routes>
                   {/* Public routes */}

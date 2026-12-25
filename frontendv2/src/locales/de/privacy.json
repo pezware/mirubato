@@ -35,5 +35,15 @@
     "title": "Datenschutzfragen?",
     "email": "Kontaktieren Sie unseren Datenschutzbeauftragten unter privacy@mirubato.com",
     "response": "Wir antworten innerhalb von 48 Stunden"
+  },
+  "deleteAccount": {
+    "title": "Konto löschen",
+    "warning": "Dies kann nicht rückgängig gemacht werden",
+    "description": "Ihr Übungstagebuch, Ihre Stücke, Ziele, Pläne, veröffentlichten Vorlagen und Ihr Profil werden von unserem Server und von diesem Gerät gelöscht.",
+    "scorebook": "Noten, die Sie in Scorebook hochgeladen haben, werden getrennt gespeichert und nicht gelöscht. Schreiben Sie an privacy@mirubato.com, um sie entfernen zu lassen.",
+    "confirmLabel": "Geben Sie zur Bestätigung {{word}} ein:",
+    "action": "Konto löschen",
+    "failed": "Ihr Konto konnte nicht gelöscht werden, und auf diesem Gerät wurde nichts geändert. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+    "done": "Ihr Konto und seine Daten wurden gelöscht."
   }
 }

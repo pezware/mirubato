@@ -106,6 +106,10 @@ export function readUserId(): string | null {
   return (readJson(USER_KEY) as { id?: string } | null)?.id ?? null
 }
 
+/** Whether a key holds unsent records of another account on this device. */
+export const isSetAsideForOther = (key: string, userId: string | null) =>
+  key.startsWith(SET_ASIDE_KEY) && key !== SET_ASIDE_KEY + userId
+
 /** Marks records as belonging to the signed-in account. */
 export function claim(kind: 'entries' | 'goals', ids: Iterable<string>): void {
   const userId = readUserId()
