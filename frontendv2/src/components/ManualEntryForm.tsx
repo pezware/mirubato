@@ -566,20 +566,20 @@ export default function ManualEntryForm({
         duration: Math.max(1, duration), // Ensure minimum duration of 1
         type,
         instrument,
-        pieces: pieces
-          .filter(p => p.title) // Only include pieces with titles
-          .map((p, index) => {
-            const { title } = p
-            const composer = p.composer ? p.composer : null // Convert empty string to null
-            const before = entry?.pieces?.[index]
-            if (!before) return { title, composer }
+        // Only include pieces with titles
+        pieces: pieces.flatMap((p, index) => {
+          if (!p.title) return []
+          const { title } = p
+          const composer = p.composer ? p.composer : null // Convert empty string to null
+          const before = entry?.pieces?.[index]
+          if (!before) return [{ title, composer }]
 
-            // The id is made from the title and composer
-            const { id, ...rest } = before
-            const isSamePiece =
-              title === before.title && composer === (before.composer || null)
-            return { ...rest, ...(isSamePiece && { id }), title, composer }
-          }),
+          // The id is made from the title and composer
+          const { id, ...rest } = before
+          const isSamePiece =
+            title === before.title && composer === (before.composer || null)
+          return [{ ...rest, ...(isSamePiece && { id }), title, composer }]
+        }),
         techniques: techniques.length > 0 ? techniques : [],
         notes: notes ? notes : null, // Convert empty string to null for D1 compatibility
         tags: tags.length > 0 ? tags : [],
@@ -604,7 +604,23 @@ export default function ManualEntryForm({
 
       if (entry) {
         // The entry keeps the rest, such as its goals and practice plan
-        await updateEntry(entry.id, shownFields)
+        const [before] = entry.pieces ?? []
+        const [after] = shownFields.pieces
+        const getScoreId = (piece?: typeof after) =>
+          generateNormalizedScoreId(piece?.title ?? '', piece?.composer)
+        // Its link to a piece by name must not stay with the old name
+        const hasOldLink =
+          entry.scoreId !== undefined &&
+          isSameScore(entry.scoreId, getScoreId(before)) &&
+          !isSameScore(entry.scoreId, getScoreId(after))
+        await updateEntry(entry.id, {
+          ...shownFields,
+          ...(hasOldLink && {
+            scoreId: undefined,
+            scoreTitle: undefined,
+            scoreComposer: undefined,
+          }),
+        })
       } else {
         // For new entries, check for duplicates BEFORE creating the entry
         // Skip the prompt if we have initialPieces (coming from piece detail page)

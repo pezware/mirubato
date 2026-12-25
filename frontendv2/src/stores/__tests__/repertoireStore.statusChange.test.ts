@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { Goal } from '@/api/goals'
+import { goalsApi, type Goal } from '@/api/goals'
 import type { LogbookEntry } from '@/api/logbook'
 import type { RepertoireItem } from '@/api/repertoire'
 
@@ -8,6 +8,7 @@ const { createEntry } = vi.hoisted(() => ({ createEntry: vi.fn() }))
 vi.mock('../logbookStore', () => ({
   useLogbookStore: { getState: () => ({ createEntry }) },
 }))
+vi.mock('@/api/goals', () => ({ goalsApi: { create: vi.fn() } }))
 vi.mock('@/api/repertoire', () => ({
   repertoireApi: { update: vi.fn().mockResolvedValue(undefined) },
 }))
@@ -78,6 +79,16 @@ describe('repertoireStore status changes (issue #602)', () => {
         .getState()
         .initializeGoalWithHistory(scoreId, 'practice_time')
     ).resolves.toBe(42)
+
+    const create = vi.mocked(goalsApi.create)
+    create.mockResolvedValue({ id: 'new' } as Goal)
+    useRepertoireStore.setState({ isLocalMode: false, goals: new Map() })
+    await useRepertoireStore
+      .getState()
+      .createGoal({ title: 'Goal', type: 'practice_time', scoreId })
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ currentValue: 42 })
+    )
   })
 
   it('sends cleared notes, and leaves notes alone in other changes', async () => {

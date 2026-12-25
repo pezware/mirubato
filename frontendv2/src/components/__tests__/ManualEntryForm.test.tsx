@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import ManualEntryForm from '../ManualEntryForm'
 import { useLogbookStore } from '../../stores/logbookStore'
+import { generateNormalizedScoreId } from '../../utils/scoreIdNormalizer'
 import type { LogbookEntry } from '../../api/logbook'
 
 vi.mock('react-i18next', async importOriginal => ({
@@ -24,8 +25,10 @@ const entry: LogbookEntry = {
       measures: '1-16',
       tempo: 80,
     },
+    { id: 'gigue-bach', title: 'Gigue', composer: 'Bach', measures: '50-60' },
   ],
   techniques: [],
+  scoreId: generateNormalizedScoreId('Etude', 'Frédéric Chopin'),
   goalIds: ['goal-1'],
   notes: 'Slowly',
   mood: 'satisfied',
@@ -66,13 +69,22 @@ describe('editing a logbook entry', () => {
     })
   })
 
-  it('does not keep the id of the piece before under a new title', async () => {
+  it('does not mix up the pieces when the first one is cleared', async () => {
+    fireEvent.change(screen.getByDisplayValue('Etude'), {
+      target: { value: '' },
+    })
+
+    expect((await save())!.pieces).toEqual([entry.pieces[1]])
+  })
+
+  it('does not link a new title to the piece before', async () => {
     fireEvent.change(screen.getByDisplayValue('Etude'), {
       target: { value: 'Ballade' },
     })
 
-    const [piece] = (await save())!.pieces
-    expect(piece).toEqual({
+    const saved = (await save())!
+    expect(saved.scoreId).toBeUndefined()
+    expect(saved.pieces[0]).toEqual({
       title: 'Ballade',
       composer: 'Frédéric Chopin',
       measures: '1-16',
