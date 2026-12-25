@@ -807,6 +807,22 @@ describe('logbook sync', () => {
       expect(annasServer.entries()[0].notes).toBe('of anna')
     })
 
+    it('does not go on for an account that signs in after the sync began', async () => {
+      disk[ENTRIES_KEY] = JSON.stringify([entry('e1'), entry('e2')])
+      await signIn('anna')
+      server = new Server()
+      const sync = store().syncWithServer()
+      // Between the check of the account and the first request
+      const write = vi.mocked(localStorage.setItem).getMockImplementation()!
+      vi.mocked(localStorage.setItem).mockImplementation((key, value) => {
+        write(key, value)
+        disk['mirubato:user'] = JSON.stringify({ id: 'ben' })
+      })
+
+      await expect(sync).rejects.toThrow()
+      expect(server.records.size).toBe(0)
+    })
+
     it('trusts the token about which account it is', async () => {
       const token = (sub: string) => `x.${btoa(JSON.stringify({ sub }))}.x`
       disk[ENTRIES_KEY] = JSON.stringify([entry('e1')])

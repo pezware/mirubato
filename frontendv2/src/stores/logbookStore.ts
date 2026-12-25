@@ -544,9 +544,9 @@ const takeOver = (
   return taken
 }
 
-const pullAndPush = async (): Promise<SyncCounts> => {
+const pullAndPush = async (userId: string | null): Promise<SyncCounts> => {
   const { syncApi } = await import('../api/sync')
-  const userId = readUserId()
+  checkAccount(userId)
   const before = currentEntries()
   const pulled: SyncData = await syncApi.pull()
   checkAccount(userId)
@@ -577,13 +577,13 @@ const pullAndPush = async (): Promise<SyncCounts> => {
     }
   }
   set({ lastSyncTime: new Date() })
-  return pushChanges(copies)
+  return pushChanges(userId, copies)
 }
 
 const pushChanges = async (
+  userId: string | null,
   serverCopies?: Map<string, LogbookEntry>
 ): Promise<SyncCounts> => {
-  const userId = readUserId()
   const entriesMap = currentEntries()
   const deletions = readDeletions()
   for (const [id, deletedAt] of Object.entries(deletions)) {
@@ -697,7 +697,7 @@ const pushChanges = async (
         { evenIfOlder: true }
       )
     } else {
-      await pullAndPush()
+      await pullAndPush(userId)
     }
   }
 
@@ -705,9 +705,12 @@ const pushChanges = async (
 }
 
 /** Runs a sync for the signed-in account, on that account's records only. */
-const syncAccount = (sync: () => Promise<SyncCounts>): Promise<SyncCounts> =>
+const syncAccount = (
+  sync: (userId: string | null) => Promise<SyncCounts>
+): Promise<SyncCounts> =>
   afterLastSync(async () => {
     if (!isOnline(get())) return { pushed: 0, failed: 0 }
+    const userId = readUserId()
     const switched = switchAccount(
       currentEntries(),
       currentGoals(),
@@ -728,7 +731,7 @@ const syncAccount = (sync: () => Promise<SyncCounts>): Promise<SyncCounts> =>
     // Before anything can fail, so that they never go to the next account
     claim('entries', currentEntries().keys())
     claim('goals', currentGoals().keys())
-    return switched ? pullAndPush() : sync()
+    return switched ? pullAndPush(userId) : sync(userId)
   })
 
 export const useLogbookStore = create<LogbookState>((set, get) => ({
@@ -1400,7 +1403,7 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
 
   syncWithServer: () => syncAccount(pullAndPush),
 
-  pushLocalEntriesToServer: () => syncAccount(() => pushChanges()),
+  pushLocalEntriesToServer: () => syncAccount(userId => pushChanges(userId)),
 }))
 
 // Store references to handlers and timers for cleanup
