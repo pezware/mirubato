@@ -66,7 +66,7 @@
   "signOutDescription": "Melden Sie sich von Ihrem Konto ab. Ihre Daten bleiben synchronisiert und verfügbar, wenn Sie sich wieder anmelden.",
   "signedOut": "Sie wurden abgemeldet",
   "signOutError": "Fehler beim Abmelden",
-  "deleteAccountDescription": "Löschen Sie Ihr Konto und alle zugehörigen Daten dauerhaft. Diese Aktion kann nicht rückgängig gemacht werden.",
+  "deleteAccountDescription": "Löschen Sie Ihr Konto und Ihre Übungsdaten dauerhaft. Diese Aktion kann nicht rückgängig gemacht werden.",
   "deleteAccount": "Konto löschen",
   "anonymousUsage": {
     "title": "Ohne Konto verwenden",

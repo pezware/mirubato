@@ -356,6 +356,12 @@ describe('API Client', () => {
           const error = { response: { status: 401 }, config: { url } }
           await expect(capturedErrorHandler!(error)).rejects.toEqual(error)
         }
+        // The dialog itself says that the account was not deleted
+        const deletion = {
+          response: { status: 401 },
+          config: { url: '/api/user/me', method: 'delete' },
+        }
+        await expect(capturedErrorHandler!(deletion)).rejects.toEqual(deletion)
 
         expect(localStorage.removeItem).not.toHaveBeenCalled()
         expect(window.location.href).toBe('/profile')

@@ -47,4 +47,12 @@ export const userApi = {
     )
     return response.data
   },
+
+  /**
+   * Deletes the account and everything stored for it. The server refuses if
+   * the sign-in belongs to another account by now.
+   */
+  deleteAccount: async (userId: string): Promise<void> => {
+    await apiClient.delete('/api/user/me', { params: { userId } })
+  },
 }
