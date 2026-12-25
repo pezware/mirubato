@@ -30,8 +30,8 @@ interface UnsentPiece {
   item?: RepertoireItem
   /** Added here. The account may have it already, with other details. */
   isNew?: boolean
-  /** Added again after this removal, which has to reach the server first. */
-  replaces?: 'remove' | 'dissociate'
+  /** Added again after a removal, which has to reach the server first. */
+  isReplacement?: boolean
   /** Only what the person has set. */
   changes?: UpdateRepertoireInput
 }
@@ -106,10 +106,10 @@ function addSave(owner: string | null, note: UnsentPiece): void {
   const kept =
     before?.action === 'save'
       ? {
-          replaces: before.replaces,
+          isReplacement: before.isReplacement,
           changes: { ...before.changes, ...note.changes },
         }
-      : { replaces: before?.action }
+      : { isReplacement: before !== undefined }
   unsent.add(owner, [{ ...note, ...kept }])
 }
 
@@ -139,7 +139,7 @@ export function notePieceChanged(
       action: 'save',
       item,
       isNew: before?.isNew,
-      replaces: before?.replaces,
+      isReplacement: before?.isReplacement,
       changes: { ...before?.changes, ...changes },
     },
   ])
@@ -209,10 +209,11 @@ export function adoptOldPieces(userId: string): void {
 
 const withUnsent = (pieces: Pieces, userId: string): Pieces => {
   const all = new Map(pieces)
-  for (const { id, action, item, changes } of unsent.list(userId)) {
+  for (const note of unsent.list(userId)) {
+    const { id, action, item, isReplacement, changes } = note
     const piece = all.get(id)
     if (action !== 'save') all.delete(id)
-    else if (piece) all.set(id, { ...piece, ...changes })
+    else if (piece && !isReplacement) all.set(id, { ...piece, ...changes })
     else if (item) all.set(id, item)
   }
   return all
@@ -243,12 +244,17 @@ const statusOf = (error: unknown) =>
   isAxiosError(error) ? error.response?.status : undefined
 
 async function send(
-  { id, action, item, isNew, replaces, changes }: UnsentPiece,
-  onServer: Set<string>
+  { id, action, item, isNew, isReplacement, changes }: UnsentPiece,
+  onServer: Set<string>,
+  isCurrent: () => boolean
 ): Promise<void> {
-  const isReplaced = replaces !== undefined && onServer.has(id)
-  if (isReplaced) await send({ id, action: replaces }, onServer)
-  if (action === 'save' && isNew && (isReplaced || !onServer.has(id))) {
+  const isInTheWay = isReplacement && onServer.has(id)
+  if (isInTheWay) {
+    // Its practice entries were taken care of when it was removed here
+    await send({ id, action: 'remove' }, onServer, isCurrent)
+    if (!isCurrent()) return
+  }
+  if (action === 'save' && isNew && (isInTheWay || !onServer.has(id))) {
     if (!item) return
     const { personalNotes, ...rest } = toPieceInput(item)
     await repertoireApi.add({
@@ -306,7 +312,8 @@ export async function syncPieces(
         if (!isCurrent()) return null
         tried.add(JSON.stringify(note))
         try {
-          await send(note, onServer)
+          await send(note, onServer, isCurrent)
+          if (!isCurrent()) return null
           unsent.remove(userId, [note])
         } catch (error) {
           if (statusOf(error) === undefined) throw error

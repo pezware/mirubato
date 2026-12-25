@@ -285,12 +285,16 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
   // Add to repertoire
   addToRepertoire: async (scoreId: string, status?: keyof RepertoireStatus) => {
     try {
-      const { isLocalMode, repertoire } = get()
+      const { repertoire } = get()
       const normalizedId = normalizeExistingScoreId(scoreId)
 
-      if (isLocalMode) {
-        if (repertoire.has(normalizedId)) return
+      // Adding it again would replace its status and notes
+      if (repertoire.has(normalizedId)) {
+        showToast('Already in your pieces', 'info')
+        return
+      }
 
+      if (isHandledHere(normalizedId)) {
         // Create locally
         const newItem: RepertoireItem = {
           id: nanoid(),
@@ -311,6 +315,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
         notePieceAdded(newItem)
         set({ repertoire: newRepertoire })
         writePieces(newRepertoire)
+        sendIfOnline()
 
         showToast('Added to pieces', 'success')
       } else {

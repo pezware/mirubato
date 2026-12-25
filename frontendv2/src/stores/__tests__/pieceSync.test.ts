@@ -331,22 +331,27 @@ describe('pieces of an account', () => {
         status: 'learning',
         personalNotes: 'New',
       })
-      const sent = action === 'removeFromRepertoire' ? 'remove' : 'dissociate'
-      expect(repertoireApi[sent]).toHaveBeenCalledTimes(1)
+      expect(repertoireApi.remove).toHaveBeenCalledTimes(1)
     }
   )
 
-  it('does not blank a piece that is added a second time signed out', async () => {
-    server.anna = {
-      'waltz-chopin': piece('waltz-chopin', { personalNotes: 'By heart' }),
+  it.each([true, false])(
+    'does not blank a piece that is added a second time, signed in: %s',
+    async isSignedIn => {
+      server.anna = {
+        'waltz-chopin': piece('waltz-chopin', { personalNotes: 'By heart' }),
+      }
+      await signIn('anna')
+      if (!isSignedIn) signOut()
+      await store().addToRepertoire('waltz-chopin')
+      importPieces([piece('waltz-chopin')])
+      await store().loadRepertoire()
+      expect(store().repertoire.get('waltz-chopin')?.personalNotes).toBe(
+        'By heart'
+      )
+      expect(server.anna['waltz-chopin'].personalNotes).toBe('By heart')
     }
-    await signIn('anna')
-    signOut()
-    await store().addToRepertoire('waltz-chopin')
-    expect(store().repertoire.get('waltz-chopin')?.personalNotes).toBe(
-      'By heart'
-    )
-  })
+  )
 
   it('lets a refused piece be changed and removed', async () => {
     refusedId = 'fugue-bach'
@@ -464,6 +469,55 @@ describe('pieces of an account', () => {
     await store().syncLocalData()
     expect(onServer('anna')).toEqual(['waltz-chopin'])
     expect(shown()).toEqual(['waltz-chopin'])
+  })
+
+  it('keeps a piece that is added again after a refused removal', async () => {
+    server.anna = {
+      'waltz-chopin': piece('waltz-chopin', { status: 'dropped' }),
+    }
+    await signIn('anna')
+    signOut()
+    await store().removeFromRepertoire('waltz-chopin')
+    vi.mocked(repertoireApi.remove).mockRejectedValueOnce(refusal(500))
+    await signIn('anna')
+
+    vi.mocked(repertoireApi.remove).mockRejectedValueOnce(refusal(500))
+    await store().addToRepertoire('waltz-chopin', 'learning')
+    await store().syncLocalData()
+    expect(store().repertoire.get('waltz-chopin')?.status).toBe('learning')
+    await store().syncLocalData()
+    expect(server.anna['waltz-chopin'].status).toBe('learning')
+  })
+
+  it('does not add a piece to an account that signs in after its removal', async () => {
+    server.anna = { 'waltz-chopin': piece('waltz-chopin') }
+    await signIn('anna')
+    signOut()
+    await store().removeFromRepertoire('waltz-chopin')
+    store().setLocalMode(true)
+    localStorage.setItem('mirubato:user', JSON.stringify({ id: 'anna' }))
+    await store().addToRepertoire('waltz-chopin', 'learning')
+    vi.mocked(repertoireApi.remove).mockImplementationOnce(async id => {
+      delete server.anna[id]
+      localStorage.setItem('mirubato:user', JSON.stringify({ id: 'ben' }))
+      return { message: '' }
+    })
+    await signIn('anna')
+    expect(onServer('ben')).toEqual([])
+    signOut()
+    await signIn('anna')
+    expect(server.anna['waltz-chopin'].status).toBe('learning')
+  })
+
+  it('sends a change of a refused piece at once when online', async () => {
+    refusedId = 'fugue-bach'
+    await store().addToRepertoire('fugue-bach')
+    await signIn('anna')
+    refusedId = null
+    await store().updateRepertoireNotes('fugue-bach', 'Slower')
+    await vi.waitFor(() =>
+      expect(server.anna['fugue-bach']?.personalNotes).toBe('Slower')
+    )
   })
 
   it('sends a piece that is added during the sync', async () => {
