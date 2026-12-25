@@ -66,7 +66,7 @@
   "signOutDescription": "Sign out of your account. Your data will remain synced and available when you sign back in.",
   "signedOut": "You have been signed out",
   "signOutError": "Failed to sign out",
-  "deleteAccountDescription": "Permanently delete your account and all associated data. This action cannot be undone.",
+  "deleteAccountDescription": "Permanently delete your account and your practice data. This action cannot be undone.",
   "deleteAccount": "Delete Account",
   "anonymousUsage": {
     "title": "Using without an account",

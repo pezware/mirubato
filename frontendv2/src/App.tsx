@@ -6,7 +6,7 @@ import {
   Navigate,
   useLocation,
 } from 'react-router-dom'
-import { useAuthStore } from './stores/authStore'
+import { ACCOUNT_DELETED_KEY, useAuthStore } from './stores/authStore'
 import { useLogbookStore } from './stores/logbookStore'
 import { readUserId } from './stores/logbookSyncState'
 import { useRepertoireStore } from './stores/repertoireStore'
@@ -34,6 +34,7 @@ const Profile = lazy(() => import('./pages/Profile'))
 import ProtectedRoute from './components/ProtectedRoute'
 import { ToastProvider } from './components/ui/ToastProvider'
 import { PrivacyBanner } from './components/privacy/PrivacyBanner'
+import { AccountDeletedNotice } from './components/privacy/AccountDeletedNotice'
 
 // Loading component
 const PageLoader = () => (
@@ -159,9 +160,14 @@ function App() {
   // Follow another tab that signs out or in, so that this one doesn't go on
   // with the data of the account before
   useEffect(() => {
-    const followOtherTab = async ({ key }: StorageEvent) => {
-      if (key !== 'mirubato:user' && key !== null) return
+    const followOtherTab = async ({ key, newValue }: StorageEvent) => {
       const { user, endSession } = useAuthStore.getState()
+      if (key === ACCOUNT_DELETED_KEY && newValue) {
+        // This tab may have noticed the end of the session already
+        if (!user || user.id === newValue) window.location.replace('/')
+        return
+      }
+      if (key !== 'mirubato:user' && key !== null) return
       const storedId = readUserId()
       if (storedId === (user?.id ?? null)) return
       if (user) await endSession()
@@ -184,6 +190,7 @@ function App() {
             <div className="min-h-screen bg-morandi-stone-100">
               <ToastProvider />
               <PrivacyBanner />
+              <AccountDeletedNotice />
               <Suspense fallback={<PageLoader />}>
                 <Routes>
                   {/* Public routes */}

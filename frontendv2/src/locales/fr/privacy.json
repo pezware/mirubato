@@ -35,5 +35,17 @@
     "title": "Questions sur la Confidentialité ?",
     "email": "Contactez notre Responsable de la Confidentialité à privacy@mirubato.com",
     "response": "Nous répondons sous 48 heures"
+  },
+  "deleteAccount": {
+    "title": "Supprimer le compte",
+    "warning": "Cette action est irréversible",
+    "description": "Votre journal de pratique, vos morceaux, objectifs, plans, modèles publiés et votre profil sont supprimés de notre serveur et de cet appareil.",
+    "scorebook": "Les partitions, collections et favoris de Scorebook sont stockés séparément et ne sont pas supprimés. Pour les faire effacer, écrivez à privacy@mirubato.com depuis l'adresse e-mail de ce compte avant de le supprimer. Ensuite, nous ne pourrons plus savoir lesquels sont les vôtres.",
+    "confirmLabel": "Tapez {{word}} pour confirmer :",
+    "action": "Supprimer le compte",
+    "failed": "Nous n'avons pas pu confirmer la suppression de votre compte. Rien n'a changé sur cet appareil. Vérifiez votre connexion et réessayez.",
+    "done": "Votre compte et vos données de pratique ont été supprimés.",
+    "account": "Compte à supprimer : {{email}}",
+    "expired": "Votre compte n'a pas été supprimé, car votre connexion a expiré. Reconnectez-vous et réessayez."
   }
 }

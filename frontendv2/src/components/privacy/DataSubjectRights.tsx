@@ -12,12 +12,13 @@ import {
   Check,
   RefreshCw,
 } from 'lucide-react'
-import { Button, Card, Modal, Input } from '../ui'
+import { Button, Card, Modal } from '../ui'
 import { useAuthStore } from '../../stores/authStore'
 import { useLogbookStore } from '../../stores/logbookStore'
 import { useRepertoireStore } from '../../stores/repertoireStore'
 import { usePlanningStore } from '../../stores/planningStore'
 import { showToast } from '../../utils/toastManager'
+import { DeleteAccountModal } from './DeleteAccountModal'
 import { syncApi } from '../../api/sync'
 import { LogbookEntry, Goal as LogbookGoal } from '../../api/logbook'
 import { RepertoireItem } from '../../api/repertoire'
@@ -115,9 +116,7 @@ export function DataSubjectRights() {
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [showExportModal, setShowExportModal] = useState(false)
   const [showImportModal, setShowImportModal] = useState(false)
-  const [deleteConfirmation, setDeleteConfirmation] = useState('')
   const [isExporting, setIsExporting] = useState(false)
-  const [isDeleting, setIsDeleting] = useState(false)
   const [isImporting, setIsImporting] = useState(false)
   const [isSyncing, setIsSyncing] = useState(false)
   const [importFile, setImportFile] = useState<File | null>(null)
@@ -602,59 +601,6 @@ export function DataSubjectRights() {
       )
     } finally {
       setIsImporting(false)
-    }
-  }
-
-  const handleDataDeletion = async () => {
-    if (deleteConfirmation !== 'DELETE') {
-      showToast(
-        t(
-          'privacy:deleteConfirmationRequired',
-          'Please type DELETE to confirm'
-        ),
-        'error'
-      )
-      return
-    }
-
-    setIsDeleting(true)
-    try {
-      // In a real implementation, this would call the API
-      // For now, we'll clear local data and show confirmation
-
-      // Clear local storage
-      const keysToKeep = ['i18nextLng'] // Keep language preference
-      const allKeys = Object.keys(localStorage)
-      allKeys.forEach(key => {
-        if (!keysToKeep.includes(key)) {
-          localStorage.removeItem(key)
-        }
-      })
-
-      showToast(
-        t(
-          'privacy:dataDeleted',
-          'Your account deletion request has been submitted. You will receive a confirmation email.'
-        ),
-        'success'
-      )
-
-      setShowDeleteModal(false)
-      setDeleteConfirmation('')
-
-      // In a real app, this would redirect to logout
-      // window.location.href = '/logout'
-    } catch (error) {
-      console.error('Data deletion failed:', error)
-      showToast(
-        t(
-          'privacy:deleteFailed',
-          'Failed to process deletion request. Please try again.'
-        ),
-        'error'
-      )
-    } finally {
-      setIsDeleting(false)
     }
   }
 
@@ -1189,73 +1135,10 @@ ${user?.displayName || '[Your Name]'}`)
         </div>
       </Modal>
 
-      {/* Account Deletion Modal */}
-      <Modal
+      <DeleteAccountModal
         isOpen={showDeleteModal}
         onClose={() => setShowDeleteModal(false)}
-        title="Delete Account"
-        size="md"
-      >
-        <div className="space-y-4">
-          <div className="flex items-start gap-3 p-4 bg-red-50 rounded-lg border border-red-200">
-            <AlertTriangle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
-            <div>
-              <h4 className="font-medium text-red-800 text-sm mb-1">
-                Permanent Account Deletion
-              </h4>
-              <p className="text-xs text-red-700">
-                This action cannot be undone. All your data including practice
-                logs, repertoire, and profile information will be permanently
-                deleted.
-              </p>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-morandi-stone-700 mb-2">
-              Type "DELETE" to confirm:
-            </label>
-            <Input
-              value={deleteConfirmation}
-              onChange={e => setDeleteConfirmation(e.target.value)}
-              placeholder="Type DELETE to confirm"
-              className="w-full"
-            />
-          </div>
-
-          <div className="flex gap-2 justify-end">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setShowDeleteModal(false)
-                setDeleteConfirmation('')
-              }}
-              disabled={isDeleting}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="danger"
-              size="sm"
-              onClick={handleDataDeletion}
-              disabled={isDeleting || deleteConfirmation !== 'DELETE'}
-            >
-              {isDeleting ? (
-                <>
-                  <Clock className="h-4 w-4 mr-2 animate-spin" />
-                  Processing...
-                </>
-              ) : (
-                <>
-                  <Trash2 className="h-4 w-4 mr-2" />
-                  Delete Account
-                </>
-              )}
-            </Button>
-          </div>
-        </div>
-      </Modal>
+      />
     </div>
   )
 }
