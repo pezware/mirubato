@@ -9,7 +9,7 @@ import type {
 } from '../api/planning'
 import type { RepertoireItem } from '../api/repertoire'
 import { useAuthStore } from '../stores/authStore'
-import { useLogbookStore } from '../stores/logbookStore'
+import { normalizeToIsoString, useLogbookStore } from '../stores/logbookStore'
 import { readSynced, readUserId } from '../stores/logbookSyncState'
 import { hasUnsentPieces, importPieces } from '../stores/pieceSync'
 import { usePlanningStore } from '../stores/planningStore'
@@ -220,11 +220,14 @@ const strings = z
   .catch([])
   .transform(list => list.filter(item => typeof item === 'string'))
 
-/** Earlier versions also stored times as a number. */
 const time = z
   .union([z.string(), z.number()])
-  .refine(value => !Number.isNaN(new Date(value).getTime()))
-  .transform(value => new Date(value).toISOString())
+  .transform(normalizeToIsoString)
+  .pipe(z.string())
+
+/** Earlier versions stored some values in capitals. */
+const lowerCase = (value: unknown) =>
+  typeof value === 'string' ? value.toLowerCase() : value
 
 /** The records of a list that have the form that the app needs. */
 const listOf = <T>(schema: z.ZodType<T>) =>
@@ -247,15 +250,25 @@ const entrySchema = z
     timestamp: time,
     duration: z.number().catch(0),
     type: z
-      .enum([
-        'practice',
-        'performance',
-        'lesson',
-        'rehearsal',
-        'technique',
-        'status_change',
-      ])
+      .preprocess(
+        lowerCase,
+        z.enum([
+          'practice',
+          'performance',
+          'lesson',
+          'rehearsal',
+          'technique',
+          'status_change',
+        ])
+      )
       .catch('practice'),
+    mood: z
+      .preprocess(
+        lowerCase,
+        z.enum(['frustrated', 'neutral', 'satisfied', 'excited']).nullish()
+      )
+      .catch(null),
+    instrument: z.preprocess(lowerCase, z.string().optional()).catch(undefined),
     pieces: listOf(
       z.looseObject({
         title: z.string(),
@@ -285,9 +298,9 @@ const pieceSchema = z.looseObject({
   referenceLinks: strings,
 })
 
-const beats = z.array(z.boolean())
+const beats = z.array(z.boolean()).max(64)
 /** What the server requires. It refuses all presets for one that lacks it. */
-const presetSchema = z.looseObject({
+const presetSchema = z.object({
   name: z.string(),
   bpm: z.number(),
   beatsPerMeasure: z.number(),
@@ -306,6 +319,8 @@ const presetSchema = z.looseObject({
     .catch(undefined),
   createdAt: z.string().max(40),
   lastModified: z.string().max(40),
+  deletedAt: z.string().nullish(),
+  ownerId: text,
 })
 
 const goalSchema = z.looseObject({ id: z.string(), title: z.string() })
@@ -363,11 +378,15 @@ export function parseExport(content: string): DataExport {
   }
 
   // Version 2.0 could hold deleted presets, and those of other accounts
-  const presets = Object.entries(data.metronomePresets).filter(([, value]) => {
-    const { data: preset } = presetSchema.safeParse(value)
-    if (!preset || preset.deletedAt) return false
-    return !preset.ownerId || preset.ownerId === data.profile.id
-  })
+  const presets = Object.entries(data.metronomePresets).flatMap(
+    ([id, value]) => {
+      const { data: preset } = presetSchema.safeParse(value)
+      if (!preset) return []
+      const { deletedAt, ownerId, ...rest } = preset
+      if (deletedAt || (ownerId && ownerId !== data.profile.id)) return []
+      return [[id, rest]]
+    }
+  )
   // The schema covers what the app relies on, not every field of the types
   return {
     ...data,

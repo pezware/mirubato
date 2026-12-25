@@ -1425,16 +1425,17 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
 
     const plansList = toSortedPlans(plansMap)
     const occurrencesList = toSortedOccurrences(occurrencesMap)
-    // Not `writeToStorage`, so that this fails if there is no room for them
+    // The note comes first, so that no stored plan lacks one. Fails if there is
+    // no room, unlike `writeToStorage`.
+    const isNoted =
+      unsentPlans.add(user_id ?? null, plans) &&
+      unsentOccurrences.add(user_id ?? null, occurrences)
+    if (!isNoted) throw new Error('No room for the plans')
     localStorage.setItem(PLANS_STORAGE_KEY, JSON.stringify(plansList))
     localStorage.setItem(
       OCCURRENCES_STORAGE_KEY,
       JSON.stringify(occurrencesList)
     )
-    const isNoted =
-      unsentPlans.add(user_id ?? null, plans) &&
-      unsentOccurrences.add(user_id ?? null, occurrences)
-    if (!isNoted) throw new Error('No room for the plans')
     set({
       plansMap,
       occurrencesMap,

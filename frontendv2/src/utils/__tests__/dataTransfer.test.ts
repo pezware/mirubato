@@ -99,6 +99,7 @@ const post = async (url: string, body: unknown) => {
     }
   }
   refuse((changes.entries ?? []).map(({ id }) => id))
+  refuse((changes.practicePlans ?? []).map(({ title }) => title))
   const rejected = [
     ...save(entries, changes.entries),
     ...save(plans, changes.practicePlans),
@@ -310,6 +311,30 @@ describe('all data in a file', () => {
     expect(Object.keys(server.ben.pieces)).toHaveLength(1)
   })
 
+  it.each([
+    ['2025-06-01 22:30:00', '2025-06-01T22:30:00.000Z'],
+    ['1748817000000', '2025-06-01T22:30:00.000Z'],
+    ['2025-09-16T18:03:00 -05:00', '2025-09-16T23:03:00.000Z'],
+  ])('reads a time of an earlier version: %s', (stored, timestamp) => {
+    vi.stubEnv('TZ', 'America/New_York')
+    const file = JSON.stringify({
+      version: '2.0',
+      exportDate: '2026-01-01',
+      logbook: [
+        {
+          ...entry('old'),
+          timestamp: stored,
+          type: 'LESSON',
+          mood: 'SATISFIED',
+        },
+      ],
+    })
+    expect(parseExport(file).logbook).toMatchObject([
+      { timestamp, type: 'lesson', mood: 'satisfied' },
+    ])
+    vi.unstubAllEnvs()
+  })
+
   it('changes nothing that is here already', async () => {
     await fill()
     const exported = throughFile(await collectData())
@@ -437,7 +462,7 @@ describe('all data in a file', () => {
     expect(JSON.stringify(rest)).not.toContain('anna')
   })
 
-  it.each(['entry-1', 'waltz-chopin'])(
+  it.each(['entry-1', 'waltz-chopin', 'Morning'])(
     'says so if the server refuses a record: %s',
     async id => {
       await fill()
@@ -487,6 +512,7 @@ describe('all data in a file', () => {
   it.each([
     'mirubato:planning:plans',
     'mirubato:unsent:plans:',
+    'mirubato:unsent:occurrences:',
     'mirubato:unsent:pieces:',
   ])('fails if there is no room for %s', async full => {
     await fill()
@@ -497,6 +523,12 @@ describe('all data in a file', () => {
       disk.set(key, value)
     })
     await expect(importData(exported)).rejects.toThrow()
+
+    // Nothing may be stored that would never be sent
+    const isNoted = localStorage.getItem('mirubato:unsent:plans:') !== null
+    if (!isNoted) {
+      expect(localStorage.getItem('mirubato:planning:plans')).toBeNull()
+    }
   })
 
   it('stops if another account signs in meanwhile', async () => {
@@ -555,6 +587,7 @@ describe('all data in a file', () => {
           ...pattern('other', { ownerId: 'ben' }),
           ...pattern('deleted', { deletedAt: '2026-01-01' }),
           ...pattern('incomplete', { bpm: undefined }),
+          ...pattern('bad pattern', { customPattern: { accent: [true] } }),
         },
         customTechniques: 'trill',
         recentScoreSearches: ['bach'],
@@ -581,6 +614,7 @@ describe('all data in a file', () => {
       Object.keys(
         JSON.parse(localStorage.getItem('mirubato-metronome-presets')!)
       )
-    ).toEqual(['own'])
+    ).toEqual(['own', 'bad pattern'])
+    expect(after.metronomePresets['bad pattern'].customPattern).toBeUndefined()
   })
 })

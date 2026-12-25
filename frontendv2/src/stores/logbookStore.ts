@@ -176,7 +176,8 @@ const immediateLocalStorageWrite = (key: string, value: string) => {
 
 const LEGACY_DATETIME_REGEX = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/i
 
-function normalizeToIsoString(
+/** Reads the forms in which any version of the app has stored a time. */
+export function normalizeToIsoString(
   value?: string | number | null
 ): string | undefined {
   if (value === null || value === undefined) return undefined
