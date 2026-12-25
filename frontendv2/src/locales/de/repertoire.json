@@ -38,6 +38,7 @@
   "deleteGoal": "Ziel löschen",
   "deleteSuccess": "Aus Repertoire entfernt",
   "difficulty": "Schwierigkeit",
+  "alreadyAdded": "Bereits in deinen Stücken",
   "dissociateSuccess": "Stück aus dem Repertoire entfernt.",
   "dissociateSuccessWithLogs": "Stück aus dem Repertoire entfernt. {{count}} Übungsprotokoll in eigenständigen Eintrag umgewandelt.",
   "dissociateSuccessWithLogs_other": "Stück aus dem Repertoire entfernt. {{count}} Übungsprotokolle in eigenständige Einträge umgewandelt.",

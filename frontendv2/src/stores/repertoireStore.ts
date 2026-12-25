@@ -14,6 +14,20 @@ import { normalizeRepertoireIds } from '@/utils/migrations/normalizeRepertoireId
 import { isRepertoireNormalizationComplete } from '@/utils/migrations/scoreIdNormalization'
 import { normalizeExistingScoreId } from '@/utils/scoreIdNormalizer'
 import { useAuthStore } from './authStore'
+import { readUserId } from './logbookSyncState'
+import {
+  isPieceUnsent,
+  notePieceAdded,
+  notePieceChanged,
+  notePieceRemoved,
+  previousOwner,
+  readPieces,
+  syncPieces,
+  takePiecesFor,
+  toPieceInput,
+  writePieces,
+} from './pieceSync'
+import { unsentChanges } from './unsentChanges'
 import { getWebSocketSync, type SyncEvent } from '@/services/webSocketSync'
 import { localEventBus } from '@/services/localEventBus'
 import { getErrorMessage, parseJsonSafely } from '@/utils/typeGuards'
@@ -135,6 +149,8 @@ interface RepertoireStore {
   getScoreMetadata: (scoreId: string) => ScoreMetadata | undefined
 
   // Sync function
+  setLocalMode: (isLocal: boolean) => void
+  /** Sends what the account does not have yet, and fetches its pieces. */
   syncLocalData: () => Promise<void>
 
   // WebSocket real-time sync methods
@@ -152,109 +168,70 @@ interface RepertoireStore {
   linkPracticeToGoals: (entry: LogbookEntry) => Promise<void>
 }
 
-const REPERTOIRE_KEY = 'mirubato:repertoire:items'
 const GOALS_KEY = 'mirubato:repertoire:goals'
 const SCORE_METADATA_KEY = 'mirubato:repertoire:scoreMetadata'
 const SORT_PREFERENCE_KEY = 'mirubato:repertoire:sortPreference'
-const DELETED_REPERTOIRE_KEY = 'mirubato:repertoire:deletedItems'
-const DISSOCIATED_PIECES_KEY = 'mirubato:repertoire:dissociatedPieces'
 
-// Sync debounce timer
-let syncDebounceTimer: NodeJS.Timeout | null = null
+/** The account that is signed in, once the server or the app has confirmed it. */
+const signedInId = () =>
+  useAuthStore.getState().isAuthenticated ? readUserId() : null
 
-// Helper functions for deletion tracking
-const getDeletedRepertoire = (): Set<string> => {
+const goalsOfOthers = unsentChanges<Goal>('piece-goals')
+
+/** Goals name no owner, so they change over together with the pieces. */
+function takeGoalsFor(userId: string): Map<string, Goal> | null {
+  const previousId = previousOwner()
+  if (previousId === null || previousId === userId) return null
+  const stored = localStorage.getItem(GOALS_KEY) ?? '[]'
+  goalsOfOthers.add(previousId, parseJsonSafely<Goal[]>(stored) ?? [])
+  const own = goalsOfOthers.list(userId)
+  localStorage.setItem(GOALS_KEY, JSON.stringify(own))
+  goalsOfOthers.remove(userId, own)
+  return new Map(own.map(goal => [goal.id, goal]))
+}
+
+/** Pieces don't wait for goals, so a failure here is only noted in the log. */
+async function sendLocalGoals(goals: Goal[]): Promise<void> {
+  if (goals.length === 0) return
   try {
-    const stored = localStorage.getItem(DELETED_REPERTOIRE_KEY)
-    return stored ? new Set(JSON.parse(stored)) : new Set()
-  } catch {
-    return new Set()
-  }
-}
-
-const addToDeletedRepertoire = (scoreId: string): void => {
-  const deleted = getDeletedRepertoire()
-  deleted.add(normalizeExistingScoreId(scoreId))
-  localStorage.setItem(DELETED_REPERTOIRE_KEY, JSON.stringify([...deleted]))
-}
-
-const clearDeletedRepertoire = (): void => {
-  localStorage.removeItem(DELETED_REPERTOIRE_KEY)
-}
-
-const getDissociatedPieces = (): Set<string> => {
-  try {
-    const stored = localStorage.getItem(DISSOCIATED_PIECES_KEY)
-    return stored ? new Set(JSON.parse(stored)) : new Set()
-  } catch {
-    return new Set()
-  }
-}
-
-const addToDissociatedPieces = (scoreId: string): void => {
-  const dissociated = getDissociatedPieces()
-  dissociated.add(normalizeExistingScoreId(scoreId))
-  localStorage.setItem(DISSOCIATED_PIECES_KEY, JSON.stringify([...dissociated]))
-}
-
-const clearDissociatedPieces = (): void => {
-  localStorage.removeItem(DISSOCIATED_PIECES_KEY)
-}
-
-// Helper for debouncing functions
-function debounce<T extends (...args: never[]) => void>(
-  func: T,
-  wait: number
-): T & { cancel?: () => void } {
-  let timeout: ReturnType<typeof setTimeout> | null = null
-  const debounced = ((...args: Parameters<T>) => {
-    if (timeout) clearTimeout(timeout)
-    timeout = setTimeout(() => func(...args), wait)
-  }) as T
-  return debounced
-}
-
-// Debounced localStorage write (for non-critical updates)
-const debouncedLocalStorageWrite = debounce((key: string, value: string) => {
-  localStorage.setItem(key, value)
-}, 500)
-
-// Immediate localStorage write (for critical operations)
-const immediateLocalStorageWrite = (key: string, value: string) => {
-  localStorage.setItem(key, value)
-}
-
-// Safe localStorage helpers for sync operations
-const readRepertoireFromDisk = (): Map<string, RepertoireItem> => {
-  try {
-    const raw = localStorage.getItem(REPERTOIRE_KEY)
-    if (!raw) return new Map()
-    const items: RepertoireItem[] = JSON.parse(raw)
-    // Normalize score IDs when reading from disk
-    const repertoireMap = new Map<string, RepertoireItem>()
-    items.forEach(item => {
-      const normalizedId = normalizeExistingScoreId(item.scoreId)
-      repertoireMap.set(normalizedId, { ...item, scoreId: normalizedId })
-    })
-    return repertoireMap
+    const { goals: serverGoals } = await goalsApi.list()
+    const keyOf = (goal: Goal) => `${goal.title}-${goal.scoreId || 'no-score'}`
+    const known = new Set(serverGoals.map(keyOf))
+    for (const goal of goals.filter(goal => !known.has(keyOf(goal)))) {
+      const { title, description, type, targetValue, targetDate } = goal
+      const { scoreId, milestones } = goal
+      await goalsApi.create({
+        title,
+        description,
+        type,
+        targetValue,
+        targetDate,
+        scoreId,
+        milestones,
+      })
+    }
   } catch (error) {
-    console.error('Failed to read repertoire from disk:', error)
-    return new Map()
+    console.warn('Could not send goals yet:', error)
   }
 }
 
-const writeRepertoireMapToDisk = (
-  map: Map<string, RepertoireItem>,
-  immediate = false
-): void => {
-  const items = Array.from(map.values())
-  const payload = JSON.stringify(items)
-  if (immediate) {
-    immediateLocalStorageWrite(REPERTOIRE_KEY, payload)
-  } else {
-    debouncedLocalStorageWrite(REPERTOIRE_KEY, payload)
-  }
+/**
+ * Whether a change of a piece is made and noted here. That is so without a
+ * connection, and while the server lacks an earlier change of the same piece,
+ * which would otherwise arrive after this one.
+ */
+const isHandledHere = (scoreId: string) =>
+  useRepertoireStore.getState().isLocalMode || isPieceUnsent(scoreId)
+
+const sendIfOnline = () => {
+  const { isLocalMode, syncLocalData } = useRepertoireStore.getState()
+  if (isLocalMode) return
+  syncLocalData().catch(error =>
+    console.warn('Could not send the piece yet:', error)
+  )
 }
+
+let syncing: { userId: string; promise: Promise<void> } | null = null
 
 export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
   // Initial state
@@ -291,10 +268,6 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
         // So we don't need to set it here
       }
 
-      // Always load from localStorage first
-      const stored = localStorage.getItem(REPERTOIRE_KEY)
-      const items: RepertoireItem[] = stored ? JSON.parse(stored) : []
-
       // Load score metadata cache
       const storedMetadata = localStorage.getItem(SCORE_METADATA_KEY)
       const metadataArray: ScoreMetadata[] = storedMetadata
@@ -305,64 +278,16 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
         metadataMap.set(metadata.id, metadata)
       })
 
-      // Convert array to Map with normalized score IDs as keys
-      const repertoireMap = new Map<string, RepertoireItem>()
-      items.forEach(item => {
-        const normalizedId = normalizeExistingScoreId(item.scoreId)
-        // Keep the most recent item if duplicates exist with different capitalizations
-        const existing = repertoireMap.get(normalizedId)
-        if (!existing || item.updatedAt > existing.updatedAt) {
-          // Update the item's scoreId to the normalized version
-          repertoireMap.set(normalizedId, { ...item, scoreId: normalizedId })
-        }
-      })
+      // What is stored comes first, and the server's list follows
       set({
-        repertoire: repertoireMap,
+        repertoire: readPieces(),
         scoreMetadataCache: metadataMap,
         repertoireLoading: false,
-        isLocalMode: true,
+        ...(signedInId() === null && { isLocalMode: true }),
       })
-
-      // If user is authenticated and online, sync in background
-      const { isAuthenticated } = useAuthStore.getState()
-      const token = localStorage.getItem('auth-token')
-      if (token && isAuthenticated) {
-        // Try to sync with server in background
-        repertoireApi
-          .list()
-          .then(({ items: serverItems }) => {
-            const newRepertoireMap = new Map<string, RepertoireItem>()
-
-            // Build map using normalized scoreId as key, keeping only the most recent if duplicates exist
-            serverItems.forEach(item => {
-              const normalizedId = normalizeExistingScoreId(item.scoreId)
-              const existing = newRepertoireMap.get(normalizedId)
-              if (!existing || item.updatedAt > existing.updatedAt) {
-                // Update the item's scoreId to the normalized version
-                newRepertoireMap.set(normalizedId, {
-                  ...item,
-                  scoreId: normalizedId,
-                })
-              }
-            })
-
-            set({
-              repertoire: newRepertoireMap,
-              isLocalMode: false,
-            })
-
-            // Update localStorage with deduplicated items
-            const deduplicatedItems = Array.from(newRepertoireMap.values())
-            localStorage.setItem(
-              REPERTOIRE_KEY,
-              JSON.stringify(deduplicatedItems)
-            )
-          })
-          .catch(err => {
-            console.warn('Background repertoire sync failed:', err)
-            // Keep using local data
-          })
-      }
+      get()
+        .syncLocalData()
+        .catch(error => console.warn('Could not sync the pieces:', error))
     } catch (error) {
       console.error('Error loading repertoire:', error)
       set({
@@ -376,10 +301,16 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
   // Add to repertoire
   addToRepertoire: async (scoreId: string, status?: keyof RepertoireStatus) => {
     try {
-      const { isLocalMode, repertoire } = get()
+      const { repertoire } = get()
       const normalizedId = normalizeExistingScoreId(scoreId)
 
-      if (isLocalMode) {
+      // Adding it again would replace its status and notes
+      if (repertoire.has(normalizedId)) {
+        showToast(i18n.t('repertoire:alreadyAdded'), 'info')
+        return
+      }
+
+      if (isHandledHere(normalizedId)) {
         // Create locally
         const newItem: RepertoireItem = {
           id: nanoid(),
@@ -397,11 +328,10 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
 
         const newRepertoire = new Map(repertoire)
         newRepertoire.set(normalizedId, newItem)
+        notePieceAdded(newItem)
         set({ repertoire: newRepertoire })
-
-        // Update localStorage
-        const items = Array.from(newRepertoire.values())
-        localStorage.setItem(REPERTOIRE_KEY, JSON.stringify(items))
+        writePieces(newRepertoire)
+        sendIfOnline()
 
         showToast('Added to pieces', 'success')
       } else {
@@ -418,8 +348,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
         })
 
         // Update localStorage
-        const items = Array.from(get().repertoire.values())
-        localStorage.setItem(REPERTOIRE_KEY, JSON.stringify(items))
+        writePieces(get().repertoire)
 
         showToast('Added to pieces', 'success')
       }
@@ -439,12 +368,13 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
     updates: Partial<RepertoireItem>
   ) => {
     try {
-      const { isLocalMode, repertoire, scoreMetadataCache } = get()
+      const { repertoire, scoreMetadataCache } = get()
       const normalizedId = normalizeExistingScoreId(scoreId)
+      const isLocal = isHandledHere(normalizedId)
       const existing = repertoire.get(normalizedId)
       if (!existing) throw new Error('Repertoire item not found')
 
-      if (isLocalMode) {
+      if (isLocal) {
         // Handle status change by creating a logbook entry
         if (
           updates.status !== undefined &&
@@ -493,13 +423,14 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
           ...updates,
           updatedAt: Date.now(),
         }
-        const newRepertoire = new Map(repertoire)
+        const newRepertoire = new Map(get().repertoire)
         newRepertoire.set(normalizedId, updatedItem)
+        notePieceChanged(updatedItem, updates)
         set({ repertoire: newRepertoire })
 
         // Update localStorage
-        const items = Array.from(newRepertoire.values())
-        localStorage.setItem(REPERTOIRE_KEY, JSON.stringify(items))
+        writePieces(newRepertoire)
+        sendIfOnline()
       } else {
         // Handle status change by creating a logbook entry (API mode)
         if (
@@ -540,24 +471,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
           })
         }
 
-        // Use API - sanitize data to match API validation
-        const sanitizedUpdates: Partial<RepertoireItem> = {
-          ...updates,
-          // Ensure referenceLinks is either undefined or an array of valid URLs
-          referenceLinks:
-            updates.referenceLinks?.filter(link => {
-              try {
-                // Validate that the link is a proper URL
-                new URL(link)
-                return true
-              } catch {
-                // Filter out invalid URLs
-                console.warn(`Filtering out invalid URL during update: ${link}`)
-                return false
-              }
-            }) || undefined,
-        }
-        await repertoireApi.update(scoreId, sanitizedUpdates)
+        await repertoireApi.update(scoreId, toPieceInput(updates))
 
         // Update local state with merged data
         const updatedItem = {
@@ -573,8 +487,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
         })
 
         // Update localStorage
-        const items = Array.from(get().repertoire.values())
-        localStorage.setItem(REPERTOIRE_KEY, JSON.stringify(items))
+        writePieces(get().repertoire)
       }
       showToast('Repertoire updated', 'success')
     } catch (error) {
@@ -601,21 +514,21 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
   // Remove from repertoire
   removeFromRepertoire: async (scoreId: string) => {
     try {
-      const { isLocalMode, repertoire } = get()
+      const { repertoire } = get()
       const normalizedId = normalizeExistingScoreId(scoreId)
+      const isLocal = isHandledHere(normalizedId)
 
-      if (isLocalMode) {
+      if (isLocal) {
         // Remove locally
         const newRepertoire = new Map(repertoire)
         newRepertoire.delete(normalizedId)
         set({ repertoire: newRepertoire })
 
         // Update localStorage
-        const items = Array.from(newRepertoire.values())
-        localStorage.setItem(REPERTOIRE_KEY, JSON.stringify(items))
+        writePieces(newRepertoire)
 
-        // Track deletion for later sync
-        addToDeletedRepertoire(normalizedId)
+        notePieceRemoved(normalizedId, 'remove')
+        sendIfOnline()
       } else {
         // Use API with timeout protection
         const timeoutPromise = new Promise<never>((_, reject) => {
@@ -632,8 +545,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
         })
 
         // Update localStorage
-        const items = Array.from(get().repertoire.values())
-        localStorage.setItem(REPERTOIRE_KEY, JSON.stringify(items))
+        writePieces(get().repertoire)
       }
       showToast('Removed from repertoire', 'success')
     } catch (error) {
@@ -649,8 +561,9 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
   // Dissociate piece from repertoire while preserving practice logs
   dissociatePieceFromRepertoire: async (scoreId: string) => {
     try {
-      const { isLocalMode, repertoire, scoreMetadataCache } = get()
+      const { repertoire, scoreMetadataCache } = get()
       const normalizedId = normalizeExistingScoreId(scoreId)
+      const isLocal = isHandledHere(normalizedId)
       const item = repertoire.get(normalizedId)
 
       if (!item) {
@@ -682,7 +595,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
         }
       }
 
-      if (isLocalMode) {
+      if (isLocal) {
         // For localStorage mode, we need to update logbook entries
         // We now use events to avoid circular dependency
 
@@ -722,8 +635,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
           updatedEntries.set(entry.id, updatedEntry)
         })
 
-        // Track dissociation for later sync
-        addToDissociatedPieces(normalizedId)
+        notePieceRemoved(normalizedId, 'dissociate')
 
         // Emit event for logbook store to handle its own state update
         // This maintains separation of concerns and avoids circular dependency
@@ -736,12 +648,12 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
 
         // Remove from repertoire locally
         const newRepertoire = new Map(repertoire)
-        newRepertoire.delete(scoreId)
+        newRepertoire.delete(normalizedId)
         set({ repertoire: newRepertoire })
 
         // Update localStorage
-        const items = Array.from(newRepertoire.values())
-        localStorage.setItem(REPERTOIRE_KEY, JSON.stringify(items))
+        writePieces(newRepertoire)
+        sendIfOnline()
 
         if (entriesWithScore.length > 0) {
           showToast(
@@ -778,8 +690,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
         })
 
         // Update localStorage
-        const items = Array.from(get().repertoire.values())
-        localStorage.setItem(REPERTOIRE_KEY, JSON.stringify(items))
+        writePieces(get().repertoire)
 
         if (result.preservedLogs > 0) {
           showToast(
@@ -1090,256 +1001,28 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
     }
   },
 
-  // Sync local data to server
+  setLocalMode: isLocal => set({ isLocalMode: isLocal }),
+
   syncLocalData: async () => {
-    const { repertoire, goals, isLocalMode } = get()
-    const { isAuthenticated } = useAuthStore.getState()
-    const token = localStorage.getItem('auth-token')
+    const userId = signedInId()
+    if (!userId) return
+    if (syncing?.userId === userId) return syncing.promise
 
-    if (!token || !isAuthenticated || !isLocalMode) {
-      return
+    const sync = async () => {
+      const goals = takeGoalsFor(userId) ?? get().goals
+      set({ goals, repertoire: takePiecesFor(userId) })
+      const pieces = await syncPieces(userId, () => get().repertoire)
+      if (!pieces) return
+      const wasLocalMode = get().isLocalMode
+      writePieces(pieces)
+      set({ repertoire: pieces, isLocalMode: false })
+      if (wasLocalMode) await sendLocalGoals(Array.from(get().goals.values()))
     }
-
-    // Debounce sync calls to prevent rapid successive syncs
-    if (syncDebounceTimer) {
-      clearTimeout(syncDebounceTimer)
-    }
-
-    return new Promise<void>((resolve, reject) => {
-      syncDebounceTimer = setTimeout(async () => {
-        try {
-          await performSync()
-          resolve()
-        } catch (error) {
-          reject(error)
-        }
-      }, 1000) // 1 second debounce
+    const promise = sync().finally(() => {
+      if (syncing?.promise === promise) syncing = null
     })
-
-    async function performSync() {
-      // Track overall sync success
-      let hasErrors = false
-      const syncSummary = {
-        repertoire: {
-          added: 0,
-          updated: 0,
-          deleted: 0,
-          dissociated: 0,
-          errors: 0,
-        },
-        goals: { added: 0, skipped: 0, errors: 0 },
-      }
-
-      try {
-        // First, handle deletions and dissociations
-        const deletedItems = getDeletedRepertoire()
-        const dissociatedItems = getDissociatedPieces()
-
-        // Push deletions
-        if (deletedItems.size > 0) {
-          console.log(`Syncing ${deletedItems.size} deleted repertoire items`)
-
-          for (const scoreId of deletedItems) {
-            try {
-              await repertoireApi.remove(scoreId)
-              syncSummary.repertoire.deleted++
-            } catch (err) {
-              // Ignore 404 errors (already deleted on server)
-              const error = err as { response?: { status?: number } }
-              if (error.response?.status !== 404) {
-                console.error(
-                  `Failed to delete repertoire item ${scoreId}:`,
-                  err
-                )
-                syncSummary.repertoire.errors++
-                hasErrors = true
-              } else {
-                syncSummary.repertoire.deleted++ // Count 404 as success
-              }
-            }
-          }
-
-          // Clear deleted items only if all deletions succeeded
-          if (!hasErrors) {
-            clearDeletedRepertoire()
-          }
-        }
-
-        // Push dissociations
-        if (dissociatedItems.size > 0) {
-          console.log(`Syncing ${dissociatedItems.size} dissociated pieces`)
-
-          for (const scoreId of dissociatedItems) {
-            try {
-              await repertoireApi.dissociate(scoreId)
-              syncSummary.repertoire.dissociated++
-            } catch (err) {
-              // Ignore 404 errors (already dissociated on server)
-              const error = err as { response?: { status?: number } }
-              if (error.response?.status !== 404) {
-                console.error(`Failed to dissociate piece ${scoreId}:`, err)
-                syncSummary.repertoire.errors++
-                hasErrors = true
-              } else {
-                syncSummary.repertoire.dissociated++ // Count 404 as success
-              }
-            }
-          }
-
-          // Clear dissociated items only if all dissociations succeeded
-          if (!hasErrors) {
-            clearDissociatedPieces()
-          }
-        }
-
-        // Then sync additions and updates (existing code)
-        // Sync repertoire items
-        const localRepertoireItems = Array.from(repertoire.values())
-        if (localRepertoireItems.length > 0) {
-          console.log(
-            'Syncing',
-            localRepertoireItems.length,
-            'repertoire items to server'
-          )
-
-          // Fetch server items only once to avoid N+1 query problem
-          const serverItems = await repertoireApi.list()
-          const serverScoreIds = new Set(
-            serverItems.items.map(item => item.scoreId)
-          )
-
-          // Use the syncSummary.repertoire object instead of local syncResults
-
-          for (const item of localRepertoireItems) {
-            try {
-              const exists = serverScoreIds.has(item.scoreId)
-
-              if (!exists) {
-                // Add to server - sanitize data to match API validation
-                await repertoireApi.add({
-                  scoreId: item.scoreId,
-                  status: item.status,
-                  difficultyRating: item.difficultyRating ?? undefined,
-                  personalNotes: item.personalNotes || undefined,
-                  // Ensure referenceLinks is either undefined or an array of valid URLs
-                  referenceLinks:
-                    item.referenceLinks?.filter(link => {
-                      try {
-                        // Validate that the link is a proper URL
-                        new URL(link)
-                        return true
-                      } catch {
-                        // Filter out invalid URLs
-                        console.warn(`Filtering out invalid URL: ${link}`)
-                        return false
-                      }
-                    }) || undefined,
-                })
-                syncSummary.repertoire.added++
-              } else {
-                // Update on server - sanitize data to match API validation
-                await repertoireApi.update(item.scoreId, {
-                  status: item.status,
-                  difficultyRating: item.difficultyRating ?? undefined,
-                  personalNotes: item.personalNotes || undefined,
-                  // Ensure referenceLinks is either undefined or an array of valid URLs
-                  referenceLinks:
-                    item.referenceLinks?.filter(link => {
-                      try {
-                        // Validate that the link is a proper URL
-                        new URL(link)
-                        return true
-                      } catch {
-                        // Filter out invalid URLs
-                        console.warn(`Filtering out invalid URL: ${link}`)
-                        return false
-                      }
-                    }) || undefined,
-                })
-                syncSummary.repertoire.updated++
-              }
-            } catch (err) {
-              console.warn('Failed to sync repertoire item:', item.scoreId, err)
-              syncSummary.repertoire.errors++
-              hasErrors = true
-            }
-          }
-
-          console.log('Repertoire sync completed:', syncSummary.repertoire)
-        }
-
-        // Sync goals
-        const localGoals = Array.from(goals.values())
-        if (localGoals.length > 0) {
-          console.log('Syncing', localGoals.length, 'goals to server')
-
-          // Fetch server goals to avoid duplicates
-          const serverGoals = await goalsApi.list()
-          const existingGoalTitles = new Set(
-            serverGoals.goals.map(
-              goal => `${goal.title}-${goal.scoreId || 'no-score'}`
-            )
-          )
-
-          for (const goal of localGoals) {
-            try {
-              // Create a unique key based on title and scoreId to check for duplicates
-              const goalKey = `${goal.title}-${goal.scoreId || 'no-score'}`
-
-              if (!existingGoalTitles.has(goalKey)) {
-                await goalsApi.create({
-                  title: goal.title,
-                  description: goal.description,
-                  type: goal.type,
-                  targetValue: goal.targetValue,
-                  targetDate: goal.targetDate,
-                  scoreId: goal.scoreId,
-                  milestones: goal.milestones,
-                })
-                syncSummary.goals.added++
-              } else {
-                syncSummary.goals.skipped++
-              }
-            } catch (err) {
-              console.warn('Failed to sync goal:', goal.title, err)
-              syncSummary.goals.errors++
-              hasErrors = true
-            }
-          }
-
-          console.log('Goals sync completed:', syncSummary.goals)
-        }
-
-        // Only proceed if sync was successful (no errors)
-        if (!hasErrors) {
-          // After successful sync, reload from server
-          await get().loadRepertoire()
-          await get().loadGoals()
-
-          set({ isLocalMode: false })
-          console.log('✅ Repertoire sync completed successfully:', syncSummary)
-          // Don't show success toast - sync should be silent when successful
-        } else {
-          // Keep local mode if there were errors
-          console.error(
-            '⚠️ Repertoire sync had errors, staying in local mode:',
-            syncSummary
-          )
-          showToast(
-            i18n.t(
-              'repertoire.syncPartialError',
-              'Some items failed to sync. Please retry.'
-            ),
-            'warning'
-          )
-          throw new Error('Partial sync failure')
-        }
-      } catch (error) {
-        console.error('Error syncing repertoire data:', error)
-        // Keep local mode if sync fails
-        throw error
-      }
-    }
+    syncing = { userId, promise }
+    return promise
   },
 
   // Filters
@@ -1588,7 +1271,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
     let newRepertoire = new Map(get().repertoire)
     if (newRepertoire.size === 0) {
       // Memory is empty, hydrate from disk to avoid losing data
-      newRepertoire = readRepertoireFromDisk()
+      newRepertoire = readPieces()
     }
 
     // Check if we already have this piece and if incoming is newer (LWW)
@@ -1608,9 +1291,9 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
     set({ repertoire: newRepertoire })
 
     // Persist to localStorage by merging with existing disk data
-    const diskMap = readRepertoireFromDisk()
+    const diskMap = readPieces()
     diskMap.set(normalizedId, { ...item, scoreId: normalizedId })
-    writeRepertoireMapToDisk(diskMap, true) // Use immediate write for sync operations
+    writePieces(diskMap) // Use immediate write for sync operations
 
     // Show toast notification if it's a new piece
     if (!existingPiece) {
@@ -1628,7 +1311,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
     let newRepertoire = new Map(get().repertoire)
     if (newRepertoire.size === 0) {
       // Memory is empty, hydrate from disk to avoid losing data
-      newRepertoire = readRepertoireFromDisk()
+      newRepertoire = readPieces()
     }
 
     // Only update if the incoming piece is newer (LWW)
@@ -1650,9 +1333,9 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
     set({ repertoire: newRepertoire })
 
     // Persist to localStorage by merging with existing disk data
-    const diskMap = readRepertoireFromDisk()
+    const diskMap = readPieces()
     diskMap.set(normalizedId, updatedPiece)
-    writeRepertoireMapToDisk(diskMap, true) // Use immediate write for sync operations
+    writePieces(diskMap) // Use immediate write for sync operations
 
     console.log(
       '📝 Repertoire piece updated from another device:',
@@ -1667,7 +1350,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
     let newRepertoire = new Map(get().repertoire)
     if (newRepertoire.size === 0) {
       // Memory is empty, hydrate from disk to avoid losing data
-      newRepertoire = readRepertoireFromDisk()
+      newRepertoire = readPieces()
     }
 
     const removedPiece = newRepertoire.get(normalizedId)
@@ -1678,9 +1361,9 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
       set({ repertoire: newRepertoire })
 
       // Persist to localStorage by merging with existing disk data
-      const diskMap = readRepertoireFromDisk()
+      const diskMap = readPieces()
       diskMap.delete(normalizedId)
-      writeRepertoireMapToDisk(diskMap, true) // Use immediate write for delete
+      writePieces(diskMap) // Use immediate write for delete
 
       console.log(
         '🗑️ Repertoire piece removed from another device:',
@@ -1700,7 +1383,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
     let newRepertoire = new Map(get().repertoire)
     if (newRepertoire.size === 0) {
       // Memory is empty, hydrate from disk to avoid losing data
-      newRepertoire = readRepertoireFromDisk()
+      newRepertoire = readPieces()
     }
 
     let changesCount = 0
@@ -1726,7 +1409,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
       set({ repertoire: newRepertoire })
 
       // Persist to localStorage by merging with existing disk data
-      const diskMap = readRepertoireFromDisk()
+      const diskMap = readPieces()
       for (const item of items) {
         const normalizedId = normalizeExistingScoreId(item.scoreId)
         const existingPiece = diskMap.get(normalizedId)
@@ -1739,7 +1422,7 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
           diskMap.set(normalizedId, { ...item, scoreId: normalizedId })
         }
       }
-      writeRepertoireMapToDisk(diskMap, true) // Use immediate write for bulk sync
+      writePieces(diskMap) // Use immediate write for bulk sync
 
       console.log(`📊 Merged ${changesCount} repertoire pieces from sync`)
     }

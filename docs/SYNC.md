@@ -49,10 +49,9 @@ Fixed issue where repertoire deletions and dissociations made offline weren't sy
 - **Problem**: Offline repertoire deletions weren't tracked, causing deleted items to reappear after login
 - **Solution**: Added deletion tracking similar to logbook entries
 - **Implementation**:
-  - Added `DELETED_REPERTOIRE_KEY` and `DISSOCIATED_PIECES_KEY` for tracking
+  - Removals are noted with the other unsent changes in `pieceSync.ts`
   - `removeFromRepertoire()` and `dissociatePieceFromRepertoire()` track deletions in local mode
-  - `syncLocalData()` pushes deletions/dissociations before adds/updates
-  - Improved error handling: stays in local mode if sync partially fails
+  - `syncLocalData()` sends each noted change; one that the server refuses stays noted and holds up no other
 - **Result**: Complete bidirectional sync for repertoire with no data loss
 
 ### Additional Improvements
@@ -68,6 +67,7 @@ Fixed issue where repertoire deletions and dissociations made offline weren't sy
 - **Server persistence**: API writes via `/api/sync/push`; realtime broadcast via WebSocket to other devices.
 - **After sign-in and on opening the app**: `syncWithServer()` fetches the server's data first, then pushes only the entries and goals the server hasn't confirmed yet. A page change refreshes at most every 5 minutes; otherwise it only pushes what is waiting.
 - **What still has to be pushed**: `frontendv2/src/stores/logbookSyncState.ts` remembers the `updatedAt` the server confirmed per entry, plus the deletions that are waiting. Both belong to one account; another account's data is set aside at sign-in. Every push checks this, not only the one at sign-in.
+- **Pieces**: `frontendv2/src/stores/pieceSync.ts` works the same way. It notes only the fields that the person changed, so an old copy never overwrites newer details.
 - **Practice plans**: `frontendv2/src/stores/unsentChanges.ts` keeps each change per account until the server has confirmed it. Records carry `user_id`; one without it was made signed out and goes to the next account that signs in.
 - **No connection at the start**: only an answer that refuses the sign-in (401, 403, 404) signs a person out. After any other failure the app goes on with the stored user, and syncs when the connection is back.
 - **Several tabs**: localStorage is the source of truth. Each change starts from the stored logbook, and a tab shows what another one stored (`storage` event).
@@ -178,7 +178,7 @@ The api (`api/src/utils/syncStore.ts`) and the sync worker both use `decideSync`
 ### Client-side (repertoire):
 
 - **Dedup-by-key**: Normalizes scoreId (`normalizeExistingScoreId`) and stores items in a Map keyed by normalized ID, keeping the most recent `updatedAt`
-- **Auto-clean**: `useRepertoireStore().cleanupDuplicates()` is invoked during Google login in authStore before syncing
+- **Duplicates**: loading the stored pieces and fetching them both keep the most recent one per normalized score ID
 - **WebSocket handlers** also normalize scoreId on arrival
 
 ## Where To Look

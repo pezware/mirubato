@@ -38,6 +38,7 @@
   "deleteGoal": "刪除目標",
   "deleteSuccess": "已從曲目庫中移除",
   "difficulty": "難度",
+  "alreadyAdded": "已在您的曲目中",
   "dissociateSuccess": "曲目已從曲庫中移除。",
   "dissociateSuccessWithLogs": "曲目已從曲庫中移除。{{count}} 個練習記錄已轉換為獨立條目。",
   "dissociateSuccessWithLogs_other": "曲目已從曲庫中移除。{{count}} 個練習記錄已轉換為獨立條目。",
