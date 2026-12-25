@@ -5,7 +5,7 @@ import {
   RepertoireItem,
 } from '@/api/repertoire'
 import { goalsApi, Goal, CreateGoalInput } from '@/api/goals'
-import { logbookApi, LogbookEntry } from '@/api/logbook'
+import type { LogbookEntry } from '@/api/logbook'
 import { showToast } from '@/utils/toastManager'
 import { nanoid } from 'nanoid'
 import { nextEditTime } from '@mirubato/utils'
@@ -17,7 +17,7 @@ import { useAuthStore } from './authStore'
 import { getWebSocketSync, type SyncEvent } from '@/services/webSocketSync'
 import { localEventBus } from '@/services/localEventBus'
 import { getErrorMessage, parseJsonSafely } from '@/utils/typeGuards'
-import { isPracticeEntry } from '@/utils/practiceEntries'
+import { isEntryOfScore, isPracticeEntry } from '@/utils/practiceEntries'
 
 interface RepertoireStatus {
   planned: 'planned'
@@ -546,8 +546,6 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
         // Use API - sanitize data to match API validation
         const sanitizedUpdates: Partial<RepertoireItem> = {
           ...updates,
-          // Ensure personalNotes is undefined if empty
-          personalNotes: updates.personalNotes || undefined,
           // Ensure referenceLinks is either undefined or an array of valid URLs
           referenceLinks:
             updates.referenceLinks?.filter(link => {
@@ -926,7 +924,10 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
         showToast('Goal created', 'success')
       } else {
         // Use API
-        const newGoal = await goalsApi.create(goalInput)
+        const newGoal = await goalsApi.create({
+          ...goalInput,
+          currentValue: initialValue,
+        })
         set(state => {
           const newGoals = new Map(state.goals)
           newGoals.set(newGoal.id, newGoal)
@@ -1406,26 +1407,12 @@ export const useRepertoireStore = create<RepertoireStore>((set, get) => ({
   initializeGoalWithHistory: async (scoreId: string, goalType: string) => {
     if (goalType !== 'practice_time') return 0
 
-    try {
-      // Try to get practice history from logbook
-      const allEntries = await logbookApi.getEntries()
-      const entries = allEntries.filter(
-        entry => entry.scoreId === scoreId && isPracticeEntry(entry)
-      )
-
-      // Calculate total practice time
-      const totalMinutes = entries.reduce(
-        (sum: number, entry: LogbookEntry) => {
-          return sum + (entry.duration || 0)
-        },
-        0
-      )
-
-      return totalMinutes
-    } catch (error) {
-      console.warn('Failed to load practice history for goal:', error)
-      return 0
-    }
+    // The logbook on this device is complete, also when signed out or offline
+    const stored = localStorage.getItem('mirubato:logbook:entries')
+    const entries = stored ? parseJsonSafely<LogbookEntry[]>(stored) || [] : []
+    return entries
+      .filter(entry => isPracticeEntry(entry) && isEntryOfScore(entry, scoreId))
+      .reduce((sum, entry) => sum + (entry.duration || 0), 0)
   },
 
   // Cache score metadata

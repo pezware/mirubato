@@ -3,19 +3,16 @@ import type { Goal } from '@/api/goals'
 import type { LogbookEntry } from '@/api/logbook'
 import type { RepertoireItem } from '@/api/repertoire'
 
-const { createEntry, getEntries } = vi.hoisted(() => ({
-  createEntry: vi.fn(),
-  getEntries: vi.fn(),
-}))
+const { createEntry } = vi.hoisted(() => ({ createEntry: vi.fn() }))
 
 vi.mock('../logbookStore', () => ({
   useLogbookStore: { getState: () => ({ createEntry }) },
 }))
-vi.mock('@/api/logbook', () => ({ logbookApi: { getEntries } }))
 vi.mock('@/api/repertoire', () => ({
   repertoireApi: { update: vi.fn().mockResolvedValue(undefined) },
 }))
 
+import { repertoireApi } from '@/api/repertoire'
 import { useRepertoireStore } from '../repertoireStore'
 
 const scoreId = 'sonata-mozart'
@@ -63,13 +60,42 @@ describe('repertoireStore status changes (issue #602)', () => {
   )
 
   it('leaves saved status changes out of a new goal starting value', async () => {
-    getEntries.mockResolvedValue([practice, statusChange])
+    const byTitle = {
+      ...practice,
+      id: 'by-title',
+      scoreId: undefined,
+      pieces: [{ title: 'Sonata', composer: 'Mozart' }],
+      duration: 12,
+    }
+    const other = { ...practice, id: 'other', scoreId: 'etude-chopin' }
+    localStorage.setItem(
+      'mirubato:logbook:entries',
+      JSON.stringify([practice, statusChange, byTitle, other])
+    )
 
     await expect(
       useRepertoireStore
         .getState()
         .initializeGoalWithHistory(scoreId, 'practice_time')
-    ).resolves.toBe(30)
+    ).resolves.toBe(42)
+  })
+
+  it('sends cleared notes, and leaves notes alone in other changes', async () => {
+    useRepertoireStore.setState({ isLocalMode: false })
+    const update = vi.mocked(repertoireApi.update)
+
+    await useRepertoireStore
+      .getState()
+      .updateRepertoire(scoreId, { personalNotes: '' })
+    expect(update).toHaveBeenLastCalledWith(
+      scoreId,
+      expect.objectContaining({ personalNotes: '' })
+    )
+
+    await useRepertoireStore
+      .getState()
+      .updateRepertoire(scoreId, { difficultyRating: 3 })
+    expect(update.mock.lastCall?.[1].personalNotes).toBeUndefined()
   })
 
   it('advances practice goals for practice only', async () => {
