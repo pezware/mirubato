@@ -369,6 +369,7 @@ export const planningApi = {
       occurrences: PlanOccurrence[]
     }>('/api/templates/adopt', {
       templateId,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       customization,
     })
 

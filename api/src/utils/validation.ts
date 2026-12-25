@@ -8,6 +8,32 @@ import {
   PartialPlanTemplateSchema,
 } from '../schemas/entities'
 
+const BeatsSchema = z.array(z.boolean()).max(64)
+
+const MetronomePresetSchema = z.object({
+  id: z.string().max(100),
+  // Shortened, so that one long name doesn't hold up all presets
+  name: z.string().transform(name => name.slice(0, 200)),
+  bpm: z.number(),
+  beatsPerMeasure: z.number(),
+  beatValue: z.number(),
+  volume: z.number(),
+  selectedPattern: z.string().max(100),
+  customPattern: z
+    .object({
+      accent: BeatsSchema,
+      click: BeatsSchema,
+      woodblock: BeatsSchema,
+      shaker: BeatsSchema,
+      triangle: BeatsSchema,
+    })
+    .nullish(),
+  createdAt: z.string().max(40),
+  lastModified: z.string().max(40),
+  // A deleted preset stays as a note, so that no device brings it back
+  deletedAt: z.string().max(40).optional(),
+})
+
 const RECURRENCE_WEEKDAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const
 export type RecurrenceWeekday = (typeof RECURRENCE_WEEKDAYS)[number]
 export type RecurrenceFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY'
@@ -293,5 +319,11 @@ export const schemas = {
     theme: z.enum(['light', 'dark', 'auto']).optional(),
     notificationSettings: NotificationSettingsSchema.optional(),
     primaryInstrument: z.string().optional(),
+    metronomePresets: z
+      .record(z.string().max(100), MetronomePresetSchema)
+      .refine(presets => Object.keys(presets).length <= 1000, {
+        message: 'Too many metronome presets',
+      })
+      .optional(),
   }),
 }
