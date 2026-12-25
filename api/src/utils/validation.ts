@@ -8,6 +8,29 @@ import {
   PartialPlanTemplateSchema,
 } from '../schemas/entities'
 
+const BeatsSchema = z.array(z.boolean()).max(64)
+
+const MetronomePresetSchema = z.object({
+  id: z.string().max(100),
+  name: z.string().max(200),
+  bpm: z.number(),
+  beatsPerMeasure: z.number(),
+  beatValue: z.number(),
+  volume: z.number(),
+  selectedPattern: z.string().max(100),
+  customPattern: z
+    .object({
+      accent: BeatsSchema,
+      click: BeatsSchema,
+      woodblock: BeatsSchema,
+      shaker: BeatsSchema,
+      triangle: BeatsSchema,
+    })
+    .optional(),
+  createdAt: z.string().max(40),
+  lastModified: z.string().max(40),
+})
+
 const RECURRENCE_WEEKDAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const
 export type RecurrenceWeekday = (typeof RECURRENCE_WEEKDAYS)[number]
 export type RecurrenceFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY'
@@ -293,5 +316,11 @@ export const schemas = {
     theme: z.enum(['light', 'dark', 'auto']).optional(),
     notificationSettings: NotificationSettingsSchema.optional(),
     primaryInstrument: z.string().optional(),
+    metronomePresets: z
+      .record(z.string().max(100), MetronomePresetSchema)
+      .refine(presets => Object.keys(presets).length <= 500, {
+        message: 'Too many metronome presets',
+      })
+      .optional(),
   }),
 }

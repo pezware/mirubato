@@ -4,6 +4,7 @@ import { authMiddleware, validateBody, type Variables } from '../middleware'
 import { DatabaseHelpers } from '../../utils/database'
 import { saveSyncRecords } from '../../utils/syncStore'
 import { schemas } from '../../utils/validation'
+import { editTimeAfter } from '@mirubato/utils'
 import { APIError, InternalError, NotFoundError } from '@mirubato/workers-utils'
 
 export const userHandler = new Hono<{ Bindings: Env; Variables: Variables }>()
@@ -86,9 +87,26 @@ userHandler.put(
     const preferences = c.get('validatedBody') as Record<string, unknown>
 
     try {
-      // Store preferences in sync_data as a special entity
+      // Store preferences in sync_data as a special entity. A request brings
+      // only the ones that change.
+      const stored = await c.env.DB.prepare(
+        `SELECT data, updated_at FROM sync_data
+         WHERE user_id = ? AND entity_type = 'user_preferences'
+           AND entity_id = ? AND deleted_at IS NULL`
+      )
+        .bind(userId, userId)
+        .first<{ data: string; updated_at: string }>()
+      const before = stored ? JSON.parse(stored.data) : {}
       await saveSyncRecords(c.env.DB, userId, [
-        { entityType: 'user_preferences', entityId: userId, data: preferences },
+        {
+          entityType: 'user_preferences',
+          entityId: userId,
+          data: {
+            ...before,
+            ...preferences,
+            updatedAt: editTimeAfter(before, stored?.updated_at),
+          },
+        },
       ])
 
       return c.json({

@@ -17,7 +17,6 @@ export interface MetronomePreset {
   }
   createdAt: string
   lastModified: string
-  synced?: boolean
 }
 
 export interface UserPreferences {

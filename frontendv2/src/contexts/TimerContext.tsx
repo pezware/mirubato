@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react'
+import { playReminderChime } from '../utils/reminderChime'
 import { showToast } from '@/utils/toastManager'
 import {
   TimerContext,
@@ -30,7 +31,6 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
   const animationFrameRef = useRef<number | null>(null)
   const intervalRef = useRef<NodeJS.Timeout | null>(null)
   const lastReminderRef = useRef<number>(0)
-  const audioRef = useRef<HTMLAudioElement | null>(null)
 
   // Calculate elapsed seconds based on real time
   const getElapsedSeconds = useCallback(() => {
@@ -87,14 +87,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
           settings.reminderType === 'sound' ||
           settings.reminderType === 'both'
         ) {
-          // Play a gentle chime sound
-          if (!audioRef.current) {
-            audioRef.current = new Audio(
-              'data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBSuBzvLZizYGHGnG8OScTgwOUarm7blmFgU7k9n1unEiBC13yO/eizEIHWq+8+OWT'
-            )
-            audioRef.current.volume = 0.3
-          }
-          audioRef.current.play().catch(err => {
+          playReminderChime().catch(err => {
             console.warn('Could not play reminder sound:', err)
           })
         }

@@ -3,6 +3,7 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { nanoid } from 'nanoid'
 import { authMiddleware, validateBody, type Variables } from '../middleware'
 import { saveSyncRecords } from '../../utils/syncStore'
+import { atTimeOfDay } from '../../utils/zonedTime'
 import { editTimeAfter } from '@mirubato/utils'
 import type { Env } from '../../index'
 import {
@@ -276,8 +277,19 @@ export const templatesHandler = new Hono<{
 }>()
 
 // Schema for adoption request
+const isTimeZone = (name: string) => {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: name })
+    return true
+  } catch {
+    return false
+  }
+}
+
 const AdoptTemplateSchema = z.object({
   templateId: z.string(),
+  // Older versions of the app don't send it
+  timeZone: z.string().refine(isTimeZone).catch('UTC'),
   customization: z
     .object({
       title: z.string().optional(),
@@ -303,9 +315,9 @@ templatesHandler.post(
   async c => {
     const userId = c.get('userId')
     const deviceId = c.req.header('X-Device-ID')
-    const { templateId, customization } = c.get('validatedBody') as z.infer<
-      typeof AdoptTemplateSchema
-    >
+    const { templateId, timeZone, customization } = c.get(
+      'validatedBody'
+    ) as z.infer<typeof AdoptTemplateSchema>
 
     try {
       // 1. Fetch the template from database
@@ -395,15 +407,12 @@ templatesHandler.post(
       const scheduleStartDate =
         customization?.schedule?.startDate || template.schedule.startDate || now
 
-      const startDateTime = new Date(scheduleStartDate)
-
-      // Apply time of day if provided
-      if (customization?.schedule?.timeOfDay || template.schedule.timeOfDay) {
-        const timeOfDay =
-          customization?.schedule?.timeOfDay || template.schedule.timeOfDay
-        const [hours, minutes] = (timeOfDay || '09:00').split(':').map(Number)
-        startDateTime.setHours(hours, minutes, 0, 0)
-      }
+      // The time of day is meant for the person's own clock
+      const timeOfDay =
+        customization?.schedule?.timeOfDay || template.schedule.timeOfDay
+      const startDateTime = timeOfDay
+        ? atTimeOfDay(scheduleStartDate, timeOfDay, timeZone)
+        : new Date(scheduleStartDate)
 
       const scheduledStart = startDateTime.toISOString()
       const durationMinutes =
