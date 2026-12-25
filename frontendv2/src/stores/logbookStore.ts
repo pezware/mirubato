@@ -93,6 +93,7 @@ interface LogbookState {
   deleteEntry: (id: string) => Promise<void>
   /** Adds entries of an export file that this logbook does not have. */
   importEntries: (entries: LogbookEntry[]) => Promise<void>
+  importGoals: (goals: Goal[]) => void
 
   // Actions - Goals
   loadGoals: () => Promise<void>
@@ -175,7 +176,8 @@ const immediateLocalStorageWrite = (key: string, value: string) => {
 
 const LEGACY_DATETIME_REGEX = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/i
 
-function normalizeToIsoString(
+/** Reads the forms in which any version of the app has stored a time. */
+export function normalizeToIsoString(
   value?: string | number | null
 ): string | undefined {
   if (value === null || value === undefined) return undefined
@@ -910,10 +912,23 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
         isInSync || deletions[entry.id]
           ? nextEditTime({ updatedAt: deletions[entry.id] ?? entry.updatedAt })
           : entry.updatedAt
-      entriesMap.set(entry.id, { ...entry, updatedAt })
+      entriesMap.set(entry.id, { ...clean(entry), updatedAt })
     }
     saveEntries(entriesMap)
     claim('entries', entriesMap.keys())
+  },
+
+  importGoals: imported => {
+    const goalsMap = currentGoals()
+    for (const goal of imported) {
+      if (!goalsMap.has(goal.id)) goalsMap.set(goal.id, goal)
+    }
+    immediateLocalStorageWrite(
+      GOALS_KEY,
+      JSON.stringify([...goalsMap.values()])
+    )
+    showGoals(goalsMap)
+    claim('goals', goalsMap.keys())
   },
 
   loadGoals: async () => {

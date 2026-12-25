@@ -66,6 +66,8 @@ export function readPieces(): Pieces {
     )
     const pieces: Pieces = new Map()
     for (const item of stored) {
+      // One damaged piece must not cost the others
+      if (typeof item?.scoreId !== 'string') continue
       const scoreId = normalizeExistingScoreId(item.scoreId)
       const other = pieces.get(scoreId)
       if (!other || item.updatedAt > other.updatedAt) {
@@ -100,8 +102,11 @@ const ownerOf = (id: string): string | null =>
 export const isPieceUnsent = (id: string) =>
   noteOf(readUserId(), id) !== undefined
 
+/** Whether the server lacks any change of the current account's pieces. */
+export const hasUnsentPieces = () => unsent.list(readUserId()).length > 0
+
 /** Notes an added piece without losing what already waits for the same one. */
-function addSave(owner: string | null, note: UnsentPiece): void {
+function addSave(owner: string | null, note: UnsentPiece): boolean {
   const before = noteOf(owner, note.id)
   const kept =
     before?.action === 'save'
@@ -110,10 +115,10 @@ function addSave(owner: string | null, note: UnsentPiece): void {
           changes: { ...before.changes, ...note.changes },
         }
       : { isReplacement: before !== undefined }
-  unsent.add(owner, [{ ...note, ...kept }])
+  return unsent.add(owner, [{ ...note, ...kept }])
 }
 
-export const notePieceAdded = (item: RepertoireItem): void =>
+export const notePieceAdded = (item: RepertoireItem): boolean =>
   addSave(readUserId(), {
     id: item.scoreId,
     action: 'save',
@@ -165,7 +170,7 @@ export function importPieces(items: RepertoireItem[]): void {
     if (pieces.has(scoreId)) continue
     const piece = { ...item, scoreId }
     pieces.set(scoreId, piece)
-    notePieceAdded(piece)
+    if (!notePieceAdded(piece)) throw new Error('No room for the pieces')
   }
   writePieces(pieces)
 }
@@ -303,7 +308,7 @@ export async function syncPieces(
   const untried = () =>
     unsent.list(userId).filter(note => !tried.has(JSON.stringify(note)))
 
-  let pieces = new Map(current())
+  let pieces: Pieces
   do {
     const notes = untried()
     if (notes.length > 0) {

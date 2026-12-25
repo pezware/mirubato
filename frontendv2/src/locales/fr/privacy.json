@@ -47,5 +47,36 @@
     "done": "Votre compte et vos données de pratique ont été supprimés.",
     "account": "Compte à supprimer : {{email}}",
     "expired": "Votre compte n'a pas été supprimé, car votre connexion a expiré. Reconnectez-vous et réessayez."
+  },
+  "export": {
+    "open": "Exporter les données",
+    "title": "Exporter vos données",
+    "description": "Enregistre votre journal, vos morceaux, objectifs, plans de travail et réglages dans un seul fichier. Gardez-le comme sauvegarde ou importez-le sur un autre appareil.",
+    "action": "Exporter",
+    "done": "Vos données ont été exportées.",
+    "doneLocal": "Les données de cet appareil ont été exportées. Des modifications faites sur d'autres appareils peuvent manquer.",
+    "failed": "Impossible d'exporter vos données. Veuillez réessayer."
+  },
+  "import": {
+    "open": "Importer des données",
+    "title": "Importer vos données",
+    "description": "Choisissez un fichier exporté depuis Mirubato. Ce que vous avez déjà reste inchangé, seul ce qui manque est ajouté.",
+    "selectFile": "Choisir un fichier",
+    "exportDate": "Exporté le",
+    "entries": "Entrées",
+    "pieces": "Morceaux",
+    "goals": "Objectifs",
+    "plans": "Plans de travail",
+    "fromAccount": "Du compte",
+    "action": "Importer",
+    "done": "Vos données ont été importées.",
+    "notSent": "Vos données ont été importées sur cet appareil. Elles n'ont pas encore toutes pu être envoyées à votre compte, Mirubato réessaiera plus tard.",
+    "failed": "Impossible d'importer toutes vos données. Veuillez réessayer.",
+    "problems": {
+      "unreadable": "Ce fichier est illisible.",
+      "notOurs": "Ce fichier n'a pas été exporté depuis Mirubato.",
+      "tooNew": "Ce fichier vient d'une version plus récente de Mirubato. Rechargez la page et réessayez."
+    },
+    "skipped": "Éléments de ce fichier illisibles, qui seront ignorés : {{number}}"
   }
 }

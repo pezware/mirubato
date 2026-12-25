@@ -47,5 +47,36 @@
     "done": "Ihr Konto und Ihre Übungsdaten wurden gelöscht.",
     "account": "Zu löschendes Konto: {{email}}",
     "expired": "Ihr Konto wurde nicht gelöscht, weil Ihre Anmeldung abgelaufen ist. Melden Sie sich erneut an und versuchen Sie es noch einmal."
+  },
+  "export": {
+    "open": "Daten exportieren",
+    "title": "Deine Daten exportieren",
+    "description": "Speichert Übetagebuch, Stücke, Ziele, Übepläne und Einstellungen in einer Datei. Du kannst sie als Sicherung aufbewahren oder auf einem anderen Gerät importieren.",
+    "action": "Exportieren",
+    "done": "Deine Daten wurden exportiert.",
+    "doneLocal": "Die Daten von diesem Gerät wurden exportiert. Änderungen von anderen Geräten können fehlen.",
+    "failed": "Deine Daten konnten nicht exportiert werden. Bitte versuche es erneut."
+  },
+  "import": {
+    "open": "Daten importieren",
+    "title": "Deine Daten importieren",
+    "description": "Wähle eine Datei, die du aus Mirubato exportiert hast. Was schon da ist, bleibt unverändert, nur Fehlendes kommt dazu.",
+    "selectFile": "Datei auswählen",
+    "exportDate": "Exportiert am",
+    "entries": "Einträge",
+    "pieces": "Stücke",
+    "goals": "Ziele",
+    "plans": "Übepläne",
+    "fromAccount": "Aus dem Konto",
+    "action": "Importieren",
+    "done": "Deine Daten wurden importiert.",
+    "notSent": "Deine Daten wurden auf diesem Gerät importiert. Noch nicht alle konnten an dein Konto gesendet werden, Mirubato versucht es später erneut.",
+    "failed": "Es konnten nicht alle Daten importiert werden. Bitte versuche es erneut.",
+    "problems": {
+      "unreadable": "Diese Datei kann nicht gelesen werden.",
+      "notOurs": "Diese Datei wurde nicht aus Mirubato exportiert.",
+      "tooNew": "Diese Datei stammt aus einer neueren Version von Mirubato. Lade die Seite neu und versuche es erneut."
+    },
+    "skipped": "Einträge in dieser Datei, die nicht lesbar sind und ausgelassen werden: {{number}}"
   }
 }

@@ -548,6 +548,13 @@ interface PlanningState {
   loadPlanningData: () => Promise<void>
   /** Sends what the server does not have yet, such as plans made signed out. */
   pushLocalPlans: () => Promise<void>
+  /** Whether the account that is signed in lacks changes of plans. */
+  hasUnsentPlans: () => boolean
+  /** Adds plans from a file. Those that are here already stay as they are. */
+  importPlans: (
+    plans: PracticePlan[],
+    occurrences: PlanOccurrence[]
+  ) => Promise<void>
   createPlan: (draft: CreatePlanDraft) => Promise<{
     plan: PracticePlan
     occurrence: PlanOccurrence
@@ -1376,6 +1383,66 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
       sending = { userId, promise }
     }
     await sending.promise
+  },
+
+  hasUnsentPlans: () => {
+    const userId = readUserId()
+    return (
+      unsentPlans.list(userId).length + unsentOccurrences.list(userId).length >
+      0
+    )
+  },
+
+  importPlans: async (importedPlans, importedOccurrences) => {
+    set({ error: null })
+    await get().loadPlanningData()
+    const { isLocalMode, error } = get()
+    // Now that everything is loaded, a plan that is missing was deleted and is
+    // wanted back. Otherwise the server may have a newer copy of it.
+    const isComplete = !isLocalMode && !error
+    const user_id = readUserId() ?? undefined
+    const own = <T extends { updatedAt?: string }>(record: T) =>
+      sanitizeForStorage({
+        ...record,
+        user_id,
+        deletedAt: undefined,
+        updatedAt: isComplete ? nextEditTime({ ...record }) : record.updatedAt,
+      })
+
+    const plansMap = new Map(get().plansMap)
+    const plans = importedPlans.filter(({ id }) => !plansMap.has(id)).map(own)
+    for (const plan of plans) plansMap.set(plan.id, plan)
+
+    const occurrencesMap = new Map(get().occurrencesMap)
+    const occurrences = importedOccurrences
+      .filter(
+        ({ id, planId }) => !occurrencesMap.has(id) && plansMap.has(planId)
+      )
+      .map(own)
+    for (const occurrence of occurrences) {
+      occurrencesMap.set(occurrence.id, occurrence)
+    }
+
+    const plansList = toSortedPlans(plansMap)
+    const occurrencesList = toSortedOccurrences(occurrencesMap)
+    // The note comes first, so that no stored plan lacks one. Fails if there is
+    // no room, unlike `writeToStorage`.
+    const isNoted =
+      unsentPlans.add(user_id ?? null, plans) &&
+      unsentOccurrences.add(user_id ?? null, occurrences)
+    if (!isNoted) throw new Error('No room for the plans')
+    localStorage.setItem(PLANS_STORAGE_KEY, JSON.stringify(plansList))
+    localStorage.setItem(
+      OCCURRENCES_STORAGE_KEY,
+      JSON.stringify(occurrencesList)
+    )
+    set({
+      plansMap,
+      occurrencesMap,
+      plans: plansList,
+      occurrences: occurrencesList,
+    })
+    await get().pushLocalPlans()
   },
 
   createPlan: async draft => {

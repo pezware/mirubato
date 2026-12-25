@@ -47,5 +47,36 @@
     "done": "Your account and its practice data have been deleted.",
     "account": "Account to delete: {{email}}",
     "expired": "Your account was not deleted, because your sign-in has expired. Sign in again and retry."
+  },
+  "export": {
+    "open": "Export data",
+    "title": "Export your data",
+    "description": "This saves your logbook, pieces, goals, practice plans and settings in one file. Keep it as a backup, or import it on another device.",
+    "action": "Export",
+    "done": "Your data has been exported.",
+    "doneLocal": "Your data has been exported from this device. It may lack changes from other devices.",
+    "failed": "Could not export your data. Please try again."
+  },
+  "import": {
+    "open": "Import data",
+    "title": "Import your data",
+    "description": "Choose a file that you exported from Mirubato. What you have already stays as it is, and only what is missing is added.",
+    "selectFile": "Choose a file",
+    "exportDate": "Exported",
+    "entries": "Entries",
+    "pieces": "Pieces",
+    "goals": "Goals",
+    "plans": "Practice plans",
+    "fromAccount": "From account",
+    "action": "Import",
+    "done": "Your data has been imported.",
+    "notSent": "Your data has been imported on this device. It could not all be sent to your account yet, so Mirubato will try again later.",
+    "failed": "Could not import all of your data. Please try again.",
+    "problems": {
+      "unreadable": "This file can't be read.",
+      "notOurs": "This is not a file exported from Mirubato.",
+      "tooNew": "This file comes from a newer version of Mirubato. Reload the page and try again."
+    },
+    "skipped": "Records in this file that can't be read and will be left out: {{number}}"
   }
 }

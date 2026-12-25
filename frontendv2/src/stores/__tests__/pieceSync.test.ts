@@ -446,6 +446,15 @@ describe('pieces of an account', () => {
     expect(server.anna['waltz-chopin'].personalNotes).toBe('Second')
   })
 
+  it('does not lose the stored pieces for a damaged one', async () => {
+    await store().addToRepertoire('waltz-chopin')
+    const stored = JSON.parse(localStorage.getItem(PIECES)!)
+    localStorage.setItem(PIECES, JSON.stringify([null, {}, ...stored]))
+    importPieces([piece('fugue-bach')])
+    await store().loadRepertoire()
+    expect(shown()).toEqual(['fugue-bach', 'waltz-chopin'])
+  })
+
   it('shares one sync between two callers', async () => {
     await store().addToRepertoire('waltz-chopin')
     await Promise.all([signIn('anna'), signIn('anna')])
