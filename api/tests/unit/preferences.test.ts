@@ -61,13 +61,52 @@ describe('requests with the real database', () => {
     const put = (body: unknown) => send('PUT', '/api/user/preferences', body)
     const get = async () => (await send('GET', '/api/user/preferences')).body
 
-    it('stores metronome presets and removes deleted ones', async () => {
-      const metronomePresets = { p1: preset, p2: { ...preset, id: 'p2' } }
-      expect((await put({ metronomePresets })).status).toBe(200)
-      expect(await get()).toMatchObject({ metronomePresets })
+    it('keeps the latest edit of each preset and never drops one', async () => {
+      const p2 = { ...preset, id: 'p2' }
+      const later = { ...preset, lastModified: '2026-01-01T11:00:00.000Z' }
+      await put({ metronomePresets: { p1: later } })
+      const { status, body } = await put({
+        metronomePresets: { p1: { ...preset, bpm: 99 }, p2 },
+      })
 
-      await put({ metronomePresets: { p1: preset } })
-      expect((await get()).metronomePresets).toEqual({ p1: preset })
+      expect(status).toBe(200)
+      expect(body.preferences).toEqual({
+        metronomePresets: { p1: later, p2 },
+      })
+      expect(await get()).toEqual(body.preferences)
+    })
+
+    it('loses nothing when devices save at the same time', async () => {
+      const ids = Array.from({ length: 4 }, (_, index) => `device-${index}`)
+      const save = (bpm: number, lastModified: string) =>
+        Promise.all(
+          ids.map(id =>
+            put({
+              metronomePresets: { [id]: { ...preset, id, bpm, lastModified } },
+            })
+          )
+        )
+      // The first time there is nothing stored yet
+      await save(60, '2026-01-01T10:00:00.000Z')
+      const answers = await save(99, '2026-01-01T11:00:00.000Z')
+
+      expect(answers.map(({ status }) => status)).toEqual(ids.map(() => 200))
+      const stored = (await get()).metronomePresets as Record<
+        string,
+        typeof preset
+      >
+      expect(Object.keys(stored).sort()).toEqual(ids)
+      expect(Object.values(stored).map(({ bpm }) => bpm)).toEqual(
+        ids.map(() => 99)
+      )
+    })
+
+    it('shortens a long name instead of refusing all presets', async () => {
+      const { status, body } = await put({
+        metronomePresets: { p1: { ...preset, name: 'x'.repeat(300) } },
+      })
+      expect(status).toBe(200)
+      expect(JSON.stringify(body)).toContain(`"${'x'.repeat(200)}"`)
     })
 
     it('changes only what a request brings', async () => {
@@ -91,7 +130,7 @@ describe('requests with the real database', () => {
   })
 
   describe('the time of an adopted template', () => {
-    const adopt = async (timeZone?: string) => {
+    const adopt = async (timeZone?: string, timeOfDay?: string) => {
       const now = '2026-01-01T10:00:00.000Z'
       await saveSyncRecords(database.db, TEST_USER_ID, [
         {
@@ -106,7 +145,7 @@ describe('requests with the real database', () => {
               kind: 'single',
               durationMinutes: 20,
               startDate: '2026-01-10',
-              timeOfDay: '18:30',
+              ...(timeOfDay && { timeOfDay }),
             },
             visibility: 'private',
             publishedAt: now,
@@ -124,16 +163,22 @@ describe('requests with the real database', () => {
     }
 
     it("is on the person's own clock", async () => {
-      expect(await adopt('Asia/Taipei')).toMatchObject({
+      expect(await adopt('Asia/Taipei', '18:30')).toMatchObject({
         scheduledStart: '2026-01-10T10:30:00.000Z',
         scheduledEnd: '2026-01-10T10:50:00.000Z',
+      })
+    })
+
+    it('without a time of day is the start of that day there', async () => {
+      expect(await adopt('America/New_York')).toMatchObject({
+        scheduledStart: '2026-01-10T05:00:00.000Z',
       })
     })
 
     it.each([undefined, 'Nowhere/Town'])(
       'is in UTC for the time zone %s',
       async timeZone => {
-        expect(await adopt(timeZone)).toMatchObject({
+        expect(await adopt(timeZone, '18:30')).toMatchObject({
           scheduledStart: '2026-01-10T18:30:00.000Z',
         })
       }

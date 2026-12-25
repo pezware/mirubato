@@ -1,12 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useAuthStore } from '../stores/authStore'
 import { userApi, type MetronomePreset } from '../api/user'
+import { readUserId } from '../stores/logbookSyncState'
 import {
-  editTimes,
-  hasSamePresets,
-  mergePresets,
-  type Presets,
-  type SyncedPresets,
+  isPresetOf,
+  presetEditTime,
+  presetsToSend,
+  takeOver,
+  type LocalPreset,
+  type LocalPresets,
 } from '../utils/metronomePresetSync'
 
 interface PatternData {
@@ -87,15 +89,13 @@ export function useMetronomeSettings() {
 }
 
 const PRESETS_KEY = 'mirubato-metronome-presets'
-const SYNCED_PRESETS_KEY = 'mirubato-metronome-presets-synced'
 const SYNC_DELAY = 500
 
-function readStored<T>(key: string, fallback: T): T {
+const readPresets = (): LocalPresets => {
   try {
-    const saved = localStorage.getItem(key)
-    return saved ? (JSON.parse(saved) as T) : fallback
+    return JSON.parse(localStorage.getItem(PRESETS_KEY) ?? '{}')
   } catch {
-    return fallback
+    return {}
   }
 }
 
@@ -104,14 +104,9 @@ export function useMetronomePresets() {
   const userId = useAuthStore(state =>
     state.isAuthenticated ? (state.user?.id ?? null) : null
   )
-  const [presets, setPresets] = useState<Presets>(() =>
-    readStored(PRESETS_KEY, {})
-  )
-  const [synced, setSynced] = useState<SyncedPresets>(() =>
-    readStored(SYNCED_PRESETS_KEY, { userId: null, edits: {} })
-  )
-  const latest = useRef({ presets, synced, userId })
-  latest.current = { presets, synced, userId }
+  const [presets, setPresets] = useState<LocalPresets>(readPresets)
+  const latest = useRef(presets)
+  latest.current = presets
 
   const [isLoading, setIsLoading] = useState(false)
   const [syncError, setSyncError] = useState<string | null>(null)
@@ -120,56 +115,38 @@ export function useMetronomePresets() {
   useEffect(() => {
     try {
       localStorage.setItem(PRESETS_KEY, JSON.stringify(presets))
-      localStorage.setItem(SYNCED_PRESETS_KEY, JSON.stringify(synced))
     } catch (error) {
       console.error('Failed to save metronome presets to localStorage:', error)
     }
-  }, [presets, synced])
-
-  const syncWithServer = useCallback(async () => {
-    if (!userId) return
-    const isOutdated = () => latest.current.userId !== userId
-
-    try {
-      setIsLoading(true)
-      setSyncError(null)
-
-      const { metronomePresets: server = {} } = await userApi.getPreferences()
-      if (isOutdated()) return
-
-      const { presets: sent, synced: before } = latest.current
-      const isSameAccount = before.userId === userId
-      // Presets that the server has for another account stay there only
-      const own = isSameAccount ? sent : mergePresets(sent, {}, before.edits)
-      const merged = mergePresets(
-        own,
-        server,
-        isSameAccount ? before.edits : {}
-      )
-      if (!hasSamePresets(merged, server)) {
-        await userApi.updatePreferences({ metronomePresets: merged })
-        if (isOutdated()) return
-      }
-
-      // They may have changed here meanwhile
-      setPresets(current => {
-        const next = mergePresets(current, merged, editTimes(sent))
-        return hasSamePresets(next, current) ? current : next
-      })
-      setSynced({ userId, edits: editTimes(merged) })
-    } catch (error) {
-      console.error('Failed to sync metronome presets:', error)
-      setSyncError('Failed to sync presets to cloud')
-    } finally {
-      setIsLoading(false)
-    }
-  }, [userId])
+  }, [presets])
 
   // After signing in and after every change
   useEffect(() => {
-    const timer = setTimeout(syncWithServer, SYNC_DELAY)
+    if (!userId) return
+    // Another tab can sign in to another account at any time
+    const isCurrent = () => readUserId() === userId
+
+    const sync = async () => {
+      if (!isCurrent()) return
+      try {
+        setIsLoading(true)
+        setSyncError(null)
+        const { metronomePresets } = await userApi.updatePreferences({
+          metronomePresets: presetsToSend(latest.current, userId),
+        })
+        if (metronomePresets && isCurrent()) {
+          setPresets(current => takeOver(current, metronomePresets, userId))
+        }
+      } catch (error) {
+        console.error('Failed to sync metronome presets:', error)
+        setSyncError('Failed to sync presets to cloud')
+      } finally {
+        setIsLoading(false)
+      }
+    }
+    const timer = setTimeout(sync, SYNC_DELAY)
     return () => clearTimeout(timer)
-  }, [syncWithServer, presets])
+  }, [userId, presets])
 
   const savePreset = useCallback(
     (
@@ -177,7 +154,8 @@ export function useMetronomePresets() {
       settings: MetronomeSettings,
       customPattern?: PatternData
     ) => {
-      const preset: MetronomePreset = {
+      const now = presetEditTime()
+      const preset: LocalPreset = {
         id: crypto.randomUUID(),
         name,
         bpm: settings.bpm,
@@ -186,15 +164,16 @@ export function useMetronomePresets() {
         volume: settings.volume,
         selectedPattern: settings.selectedPattern,
         customPattern,
-        createdAt: new Date().toISOString(),
-        lastModified: new Date().toISOString(),
+        createdAt: now,
+        lastModified: now,
+        ...(userId && { ownerId: userId }),
       }
 
       setPresets(prev => ({ ...prev, [preset.id]: preset }))
 
       return preset.id
     },
-    []
+    [userId]
   )
 
   const updatePreset = useCallback(
@@ -209,7 +188,7 @@ export function useMetronomePresets() {
         const updated = {
           ...preset,
           ...updates,
-          lastModified: new Date().toISOString(),
+          lastModified: presetEditTime(preset),
         }
 
         return { ...prev, [id]: updated }
@@ -218,19 +197,15 @@ export function useMetronomePresets() {
     []
   )
 
-  const deletePreset = useCallback((id: string) => {
-    setPresets(prev => {
-      const updated = { ...prev }
-      delete updated[id]
-      return updated
-    })
-  }, [])
+  const deletePreset = useCallback(
+    (id: string) => updatePreset(id, { deletedAt: new Date().toISOString() }),
+    [updatePreset]
+  )
 
   return {
-    presets: Object.values(presets).map(preset => ({
-      ...preset,
-      synced: synced.edits[preset.id] === preset.lastModified,
-    })),
+    presets: Object.values(presets).filter(
+      preset => !preset.deletedAt && isPresetOf(preset, userId)
+    ),
     isLoading,
     syncError,
     savePreset,

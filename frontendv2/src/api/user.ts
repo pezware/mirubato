@@ -17,6 +17,8 @@ export interface MetronomePreset {
   }
   createdAt: string
   lastModified: string
+  /** Set when it was deleted, so that no device brings it back. */
+  deletedAt?: string
 }
 
 export interface UserPreferences {
@@ -36,15 +38,15 @@ export const userApi = {
     return response.data
   },
 
-  // Update user preferences
+  /** Changes the given preferences, and returns all that are stored then. */
   updatePreferences: async (
     preferences: Partial<UserPreferences>
   ): Promise<UserPreferences> => {
-    const response = await apiClient.put<UserPreferences>(
+    const response = await apiClient.put<{ preferences: UserPreferences }>(
       '/api/user/preferences',
       preferences
     )
-    return response.data
+    return response.data.preferences
   },
 
   /**

@@ -1,53 +1,56 @@
+import { nextEditTime } from '@mirubato/utils'
 import type { MetronomePreset } from '../api/user'
 
-export type Presets = Record<string, MetronomePreset>
+/** A preset on this device, with the account that it belongs to. */
+export interface LocalPreset extends MetronomePreset {
+  /** Not set for presets made while signed out. */
+  ownerId?: string
+}
+
+export type LocalPresets = Record<string, LocalPreset>
+
+/** The time of an edit, always later than the edit before it. */
+export const presetEditTime = (previous?: MetronomePreset) =>
+  nextEditTime({ updatedAt: previous?.lastModified })
 
 /**
- * What the server had after the last sync: preset ids with their edit time.
- * A preset that is missing on one side was deleted there if it is noted here,
- * and is new on the other side if it isn't.
+ * Whether an account may see a preset. On a shared device, those of another
+ * account wait here, unseen, until it signs in again.
  */
-export interface SyncedPresets {
-  userId: string | null
-  edits: Record<string, string>
-}
+export const isPresetOf = (preset: LocalPreset, userId: string | null) =>
+  !userId || !preset.ownerId || preset.ownerId === userId
 
-export const editTimes = (presets: Presets): Record<string, string> =>
+/** The presets to send for an account, also the deleted ones. */
+export const presetsToSend = (
+  local: LocalPresets,
+  userId: string
+): Record<string, MetronomePreset> =>
   Object.fromEntries(
-    Object.entries(presets).map(([id, preset]) => [id, preset.lastModified])
+    Object.entries(local)
+      .filter(([, preset]) => isPresetOf(preset, userId))
+      .map(([id, { ownerId: _, ...preset }]) => [id, preset])
   )
 
-const isNewer = (a: MetronomePreset, b: MetronomePreset) =>
-  Date.parse(a.lastModified) > Date.parse(b.lastModified)
-
-/** Combines the presets of this device and the server. */
-export function mergePresets(
-  local: Presets,
-  server: Presets,
-  synced: Record<string, string>
-): Presets {
-  const merged: Presets = {}
-  for (const [id, preset] of Object.entries(local)) {
-    const other = server[id]
-    if (other) {
-      merged[id] = isNewer(other, preset) ? other : preset
-    } else if (synced[id] !== preset.lastModified) {
-      // New, or edited here after it was deleted elsewhere
-      merged[id] = preset
-    }
-  }
+/**
+ * Takes over what the server has for an account, except where this device has
+ * a later edit. Never removes a preset: only a deletion does that.
+ */
+export function takeOver(
+  local: LocalPresets,
+  server: Record<string, MetronomePreset>,
+  userId: string
+): LocalPresets {
+  const merged = { ...local }
+  let changed = false
   for (const [id, preset] of Object.entries(server)) {
-    const wasDeletedHere = !local[id] && synced[id] === preset.lastModified
-    if (!local[id] && !wasDeletedHere) merged[id] = preset
+    const own = local[id]
+    const isLater =
+      own && Date.parse(own.lastModified) > Date.parse(preset.lastModified)
+    const isSame =
+      own?.lastModified === preset.lastModified && own.ownerId === userId
+    if (isLater || isSame) continue
+    merged[id] = { ...preset, ownerId: userId }
+    changed = true
   }
-  return merged
-}
-
-/** Whether both sides have the same presets with the same edits. */
-export function hasSamePresets(a: Presets, b: Presets): boolean {
-  const ids = Object.keys(a)
-  return (
-    ids.length === Object.keys(b).length &&
-    ids.every(id => a[id].lastModified === b[id]?.lastModified)
-  )
+  return changed ? merged : local
 }

@@ -699,7 +699,7 @@ const CollapsibleMetronome: React.FC<CollapsibleMetronomeProps> = ({
                   {presets.map(preset => (
                     <option key={preset.id} value={preset.id}>
                       {preset.name}{' '}
-                      {!preset.synced && !isAuthenticated
+                      {!preset.ownerId && !isAuthenticated
                         ? ` (${t('components.metronome.presets.local')})`
                         : ''}
                     </option>

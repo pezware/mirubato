@@ -1,10 +1,24 @@
 let context: AudioContext | null = null
 
+/**
+ * Browsers allow sound only from a click or tap on, so call this when the
+ * person starts the timer.
+ */
+export function prepareReminderChime(): void {
+  try {
+    context ??= new AudioContext()
+    void context.resume().catch(() => {})
+  } catch (error) {
+    console.warn('No sound for practice reminders:', error)
+  }
+}
+
 /** Two soft bell tones, made in the browser so that no file has to load. */
 export async function playReminderChime(): Promise<void> {
-  context ??= new AudioContext()
-  // Browsers pause sound until the person has used the page
-  await context.resume()
+  prepareReminderChime()
+  // Tones for a paused context would all sound at once later
+  await new Promise(resolve => setTimeout(resolve, 100))
+  if (context?.state !== 'running') throw new Error('Sound is not allowed yet')
 
   const tones = [
     { frequency: 660, delay: 0 },

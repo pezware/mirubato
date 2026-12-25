@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react'
-import { playReminderChime } from '../utils/reminderChime'
+import { playReminderChime, prepareReminderChime } from '../utils/reminderChime'
 import { showToast } from '@/utils/toastManager'
 import {
   TimerContext,
@@ -247,6 +247,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
 
   // Timer controls
   const start = useCallback(() => {
+    prepareReminderChime()
     const now = new Date()
     if (!startTime) {
       setStartTime(now)

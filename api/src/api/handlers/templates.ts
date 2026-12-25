@@ -410,9 +410,11 @@ templatesHandler.post(
       // The time of day is meant for the person's own clock
       const timeOfDay =
         customization?.schedule?.timeOfDay || template.schedule.timeOfDay
-      const startDateTime = timeOfDay
-        ? atTimeOfDay(scheduleStartDate, timeOfDay, timeZone)
-        : new Date(scheduleStartDate)
+      const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(scheduleStartDate)
+      const startDateTime =
+        timeOfDay || isDateOnly
+          ? atTimeOfDay(scheduleStartDate, timeOfDay || '00:00', timeZone)
+          : new Date(scheduleStartDate)
 
       const scheduledStart = startDateTime.toISOString()
       const durationMinutes =

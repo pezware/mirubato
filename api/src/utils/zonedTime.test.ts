@@ -16,6 +16,7 @@ describe('atTimeOfDay', () => {
     // Clocks change at 02:00 that night
     ['2026-03-08', '09:00', 'America/New_York', '2026-03-08T13:00:00.000Z'],
     ['2026-03-08', '01:00', 'America/New_York', '2026-03-08T06:00:00.000Z'],
+    ['2026-03-08', '05:00', 'America/New_York', '2026-03-08T09:00:00.000Z'],
     ['2026-01-10', '09:00', 'UTC', '2026-01-10T09:00:00.000Z'],
   ])('%s at %s in %s', (start, timeOfDay, timeZone, expected) => {
     expect(atTimeOfDay(start, timeOfDay, timeZone).toISOString()).toBe(expected)

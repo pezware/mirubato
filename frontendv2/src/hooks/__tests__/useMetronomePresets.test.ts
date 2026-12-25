@@ -5,7 +5,7 @@ import { useAuthStore } from '../../stores/authStore'
 import { userApi, type MetronomePreset } from '../../api/user'
 
 vi.mock('../../api/user', () => ({
-  userApi: { getPreferences: vi.fn(), updatePreferences: vi.fn() },
+  userApi: { updatePreferences: vi.fn() },
 }))
 
 const PRESETS = 'mirubato-metronome-presets'
@@ -24,125 +24,185 @@ const byId = (...presets: MetronomePreset[]) =>
   Object.fromEntries(presets.map(p => [p.id, p]))
 
 describe('metronome presets', () => {
-  /** What the server holds, for the account that is signed in. */
-  let server: Record<string, MetronomePreset> | undefined
+  type Stored = Record<string, MetronomePreset>
+  /** What the server holds per account, as the api keeps it. */
+  let server: Record<string, Stored>
 
-  const signIn = (id: string | null) =>
+  const signIn = (id: string | null) => {
+    if (id) localStorage.setItem('mirubato:user', JSON.stringify({ id }))
+    else localStorage.removeItem('mirubato:user')
     act(() =>
       useAuthStore.setState({
         isAuthenticated: id !== null,
         user: id === null ? null : ({ id } as never),
       })
     )
-  const synced = () =>
-    waitFor(
-      () => {
-        const { userId, edits } = JSON.parse(
-          localStorage.getItem(`${PRESETS}-synced`) ?? '{}'
-        )
-        expect(userId).toBe(useAuthStore.getState().user?.id)
-        expect(Object.keys(edits).sort()).toEqual(
-          Object.keys(server ?? {}).sort()
-        )
-      },
-      { timeout: 3000 }
-    )
+  }
   const open = () => {
-    const { result } = renderHook(() => useMetronomePresets())
+    const { result, unmount } = renderHook(() => useMetronomePresets())
     return {
+      unmount,
       current: () => result.current,
       ids: () => result.current.presets.map(p => p.id).sort(),
     }
   }
-
-  beforeEach(() => {
-    localStorage.clear()
-    server = undefined
-    vi.mocked(userApi.getPreferences).mockImplementation(async () => ({
-      metronomePresets: server,
-    }))
-    vi.mocked(userApi.updatePreferences).mockImplementation(async changes => {
-      server = changes.metronomePresets
-      return changes
-    })
-    signIn(null)
-  })
-
-  it('sends presets made while signed out, also ones marked as synced before', async () => {
-    const marked = { ...preset('old'), synced: true }
-    localStorage.setItem(PRESETS, JSON.stringify(byId(marked)))
-    server = byId(preset('other-device'))
-    const hook = open()
-    signIn('anna')
-
-    await synced()
-    expect(Object.keys(server!).sort()).toEqual(['old', 'other-device'])
-    expect(hook.ids()).toEqual(['old', 'other-device'])
-  })
-
-  it('sends a new preset, an edit and a deletion as they are now', async () => {
-    signIn('anna')
-    const hook = open()
+  const saveSlow = (hook: ReturnType<typeof open>, name = 'Slow') => {
     let id = ''
     act(() => {
-      id = hook.current().savePreset('Slow', {
+      id = hook.current().savePreset(name, {
         ...preset('x'),
         position: 'side',
         isExpanded: false,
       })
     })
-    await waitFor(() => expect(server?.[id]?.bpm).toBe(90), { timeout: 3000 })
+    return id
+  }
+  const soon = (check: () => void) => waitFor(check, { timeout: 3000 })
+  const settle = () =>
+    act(() => new Promise<void>(resolve => setTimeout(resolve, 1300)))
 
-    // Edit times have a resolution of one millisecond
-    await new Promise(resolve => setTimeout(resolve, 5))
-    act(() => hook.current().updatePreset(id, { bpm: 60 }))
-    await waitFor(() => expect(server?.[id]?.bpm).toBe(60), { timeout: 3000 })
-
-    act(() => hook.current().deletePreset(id))
-    await waitFor(() => expect(server).toEqual({}), { timeout: 3000 })
-    expect(hook.ids()).toEqual([])
+  beforeEach(() => {
+    localStorage.clear()
+    server = {}
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(userApi.updatePreferences)
+      .mockReset()
+      .mockImplementation(async ({ metronomePresets = {} }) => {
+        const { id } = JSON.parse(localStorage.getItem('mirubato:user')!)
+        const stored = (server[id] ??= {})
+        for (const sent of Object.values(metronomePresets)) {
+          const before = stored[sent.id]
+          if (!before || sent.lastModified > before.lastModified) {
+            stored[sent.id] = sent
+          }
+        }
+        return { metronomePresets: { ...stored } }
+      })
+    signIn(null)
   })
 
-  it('drops a preset that was deleted on another device', async () => {
+  it('sends presets made while signed out and fetches the others', async () => {
+    localStorage.setItem(PRESETS, JSON.stringify(byId(preset('local'))))
+    server.anna = byId(preset('other-device'))
+    const hook = open()
+    expect(hook.ids()).toEqual(['local'])
+    signIn('anna')
+
+    await soon(() => expect(hook.ids()).toEqual(['local', 'other-device']))
+    expect(Object.keys(server.anna).sort()).toEqual(['local', 'other-device'])
+    expect(server.anna.local).not.toHaveProperty('ownerId')
+  })
+
+  it('stops sending when nothing changes any more', async () => {
+    localStorage.setItem(PRESETS, JSON.stringify(byId(preset('local'))))
+    signIn('anna')
+    open()
+    // Once to send, and once more after taking over the answer
+    await settle()
+    await settle()
+    const calls = vi.mocked(userApi.updatePreferences).mock.calls.length
+    await settle()
+
+    expect(userApi.updatePreferences).toHaveBeenCalledTimes(calls)
+  })
+
+  it('sends a new preset, an edit and a deletion as they are now', async () => {
+    signIn('anna')
+    const hook = open()
+    const id = saveSlow(hook)
+    await soon(() => expect(server.anna?.[id]?.bpm).toBe(90))
+
+    act(() => hook.current().updatePreset(id, { bpm: 60 }))
+    await soon(() => expect(server.anna[id].bpm).toBe(60))
+
+    act(() => hook.current().deletePreset(id))
+    expect(hook.ids()).toEqual([])
+    await soon(() => expect(server.anna[id].deletedAt).toBeDefined())
+  })
+
+  it('follows an edit and a deletion on another device', async () => {
     localStorage.setItem(
       PRESETS,
       JSON.stringify(byId(preset('a'), preset('b')))
     )
+    server.anna = byId(
+      { ...preset('a', 11), bpm: 50 },
+      { ...preset('b', 11), deletedAt: '2026-01-01T11:00:00.000Z' }
+    )
+    signIn('anna')
+    const hook = open()
+
+    await soon(() => expect(hook.ids()).toEqual(['a']))
+    expect(hook.current().presets[0].bpm).toBe(50)
+  })
+
+  it('keeps an edit although the clock of another device was ahead', async () => {
+    const ahead = new Date(Date.now() + 600_000).toISOString()
+    server.anna = byId({ ...preset('a'), lastModified: ahead })
+    signIn('anna')
+    const hook = open()
+    await soon(() => expect(hook.ids()).toEqual(['a']))
+
+    act(() => hook.current().updatePreset('a', { bpm: 60 }))
+    await soon(() => expect(server.anna.a.bpm).toBe(60))
+    expect(hook.current().presets[0].bpm).toBe(60)
+  })
+
+  it('keeps an edit that is made while an older one is being sent', async () => {
+    signIn('anna')
+    const hook = open()
+    const id = saveSlow(hook)
+    const answer = vi.mocked(userApi.updatePreferences).getMockImplementation()!
+    vi.mocked(userApi.updatePreferences).mockImplementationOnce(async sent => {
+      const answered = await answer(sent)
+      act(() => hook.current().updatePreset(id, { bpm: 61 }))
+      return answered
+    })
+
+    await soon(() => expect(server.anna?.[id]?.bpm).toBe(61))
+    expect(hook.current().presets[0].bpm).toBe(61)
+  })
+
+  it('keeps two accounts apart, also what was not sent yet', async () => {
+    signIn('anna')
+    const hook = open()
+    vi.mocked(userApi.updatePreferences).mockRejectedValueOnce(
+      new Error('offline')
+    )
+    const id = saveSlow(hook, 'of Anna')
+    await soon(() => expect(hook.current().syncError).not.toBeNull())
+
+    signIn('ben')
+    await soon(() => expect(server.ben).toBeDefined())
+    expect(server.ben).toEqual({})
+    expect(hook.ids()).toEqual([])
+
+    signIn('anna')
+    await soon(() => expect(server.anna?.[id]?.name).toBe('of Anna'))
+    expect(hook.ids()).toEqual([id])
+  })
+
+  it('does not use an answer for an account that was left meanwhile', async () => {
+    signIn('anna')
+    const hook = open()
+    vi.mocked(userApi.updatePreferences).mockImplementationOnce(async () => {
+      // Another tab, before this one notices
+      localStorage.setItem('mirubato:user', JSON.stringify({ id: 'ben' }))
+      return { metronomePresets: byId(preset('of-ben')) }
+    })
+    await settle()
+
+    expect(hook.ids()).toEqual([])
+  })
+
+  it('loses nothing with a server that does not store presets yet', async () => {
+    localStorage.setItem(PRESETS, JSON.stringify(byId(preset('a'))))
+    vi.mocked(userApi.updatePreferences).mockResolvedValue({})
     signIn('anna')
     const first = open()
-    await synced()
+    await settle()
+    first.unmount()
 
-    server = byId(preset('b'))
-    const second = open()
-    await waitFor(() => expect(second.ids()).toEqual(['b']), { timeout: 3000 })
-    expect(Object.keys(server)).toEqual(['b'])
-    expect(first).toBeDefined()
-  })
-
-  it('keeps the presets of two accounts apart', async () => {
-    localStorage.setItem(PRESETS, JSON.stringify(byId(preset('of-anna'))))
-    signIn('anna')
-    const hook = open()
-    await synced()
-
-    server = byId(preset('of-ben'))
-    signIn('ben')
-    await synced()
-    expect(Object.keys(server)).toEqual(['of-ben'])
-    expect(hook.ids()).toEqual(['of-ben'])
-  })
-
-  it('keeps the presets when the server cannot be reached', async () => {
-    localStorage.setItem(PRESETS, JSON.stringify(byId(preset('a'))))
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    vi.mocked(userApi.getPreferences).mockRejectedValue(new Error('offline'))
-    signIn('anna')
-    const hook = open()
-
-    await waitFor(() => expect(hook.current().syncError).not.toBeNull(), {
-      timeout: 3000,
-    })
-    expect(hook.ids()).toEqual(['a'])
-    expect(userApi.updatePreferences).not.toHaveBeenCalled()
+    expect(open().ids()).toEqual(['a'])
   })
 })
