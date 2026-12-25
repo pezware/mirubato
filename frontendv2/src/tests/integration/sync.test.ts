@@ -17,7 +17,6 @@ vi.mock('../../api/repertoire', () => ({
 vi.mock('../../api/auth')
 vi.mock('../../api/logbook')
 vi.mock('../../api/user')
-vi.mock('../../api/repertoire')
 vi.mock('../../api/goals')
 vi.mock('../../services/webSocketSync')
 vi.mock('nanoid', () => ({
