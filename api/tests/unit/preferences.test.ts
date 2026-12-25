@@ -20,6 +20,7 @@ vi.mock('../../src/api/middleware', async importOriginal => ({
 
 const { app } = await import('../../src/index')
 const { saveSyncRecords } = await import('../../src/utils/syncStore')
+const { updatePreferences } = await import('../../src/utils/preferences')
 
 describe('requests with the real database', () => {
   let database: Awaited<ReturnType<typeof createTestDb>>
@@ -99,6 +100,62 @@ describe('requests with the real database', () => {
       expect(Object.values(stored).map(({ bpm }) => bpm)).toEqual(
         ids.map(() => 99)
       )
+    })
+
+    describe('when another device saves between the read and the write', () => {
+      const customPattern = {
+        accent: [true],
+        click: [],
+        woodblock: [],
+        shaker: [],
+        triangle: [],
+      }
+      const old = { ...preset, customPattern }
+      const edit = {
+        ...preset,
+        bpm: 99,
+        lastModified: '2026-01-01T12:00:00.000Z',
+      }
+
+      const saveDuringEdit = async (sent: Record<string, typeof preset>) => {
+        await put({ metronomePresets: { p1: old } })
+        let hasRead = false
+        const slowDb = new Proxy(database.db, {
+          get(db, key) {
+            if (key === 'batch') {
+              return async (statements: D1PreparedStatement[]) => {
+                if (!hasRead) {
+                  hasRead = true
+                  await put({ metronomePresets: { p1: edit } })
+                }
+                return db.batch(statements)
+              }
+            }
+            const value = Reflect.get(db, key)
+            return typeof value === 'function' ? value.bind(db) : value
+          },
+        })
+        await updatePreferences(slowDb, 'user-1', { metronomePresets: sent })
+        expect(hasRead).toBe(true)
+        return (await get()).metronomePresets as Record<string, unknown>
+      }
+
+      it('an older deletion does not remove the newer edit', async () => {
+        const deletedAt = '2026-01-01T11:00:00.000Z'
+        const stored = await saveDuringEdit({
+          p1: { ...old, lastModified: deletedAt, deletedAt } as typeof preset,
+        })
+        expect(stored.p1).toEqual(edit)
+      })
+
+      it('an old copy does not bring back a removed pattern', async () => {
+        const stored = await saveDuringEdit({
+          p1: old,
+          p2: { ...old, id: 'p2' },
+        })
+        expect(stored.p1).toEqual(edit)
+        expect(stored.p2).toBeDefined()
+      })
     })
 
     it('shortens a long name instead of refusing all presets', async () => {

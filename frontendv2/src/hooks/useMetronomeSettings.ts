@@ -1,8 +1,10 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useAuthStore } from '../stores/authStore'
 import { userApi, type MetronomePreset } from '../api/user'
-import { readUserId } from '../stores/logbookSyncState'
+import { readSynced, readUserId } from '../stores/logbookSyncState'
 import {
+  addSaved,
+  claimPresets,
   isPresetOf,
   presetEditTime,
   presetsToSend,
@@ -111,10 +113,15 @@ export function useMetronomePresets() {
   const [isLoading, setIsLoading] = useState(false)
   const [syncError, setSyncError] = useState<string | null>(null)
 
+  // Signed out, the presets of the last account stay visible, as its logbook does
+  const viewerId = useMemo(() => userId ?? readSynced().userId, [userId])
+
   // Save to localStorage whenever presets change
   useEffect(() => {
     try {
-      localStorage.setItem(PRESETS_KEY, JSON.stringify(presets))
+      const all = addSaved(presets, readPresets())
+      localStorage.setItem(PRESETS_KEY, JSON.stringify(all))
+      setPresets(all)
     } catch (error) {
       console.error('Failed to save metronome presets to localStorage:', error)
     }
@@ -125,6 +132,12 @@ export function useMetronomePresets() {
     if (!userId) return
     // Another tab can sign in to another account at any time
     const isCurrent = () => readUserId() === userId
+
+    const claimed = claimPresets(presets, userId)
+    if (claimed !== presets && isCurrent()) {
+      setPresets(claimed)
+      return
+    }
 
     const sync = async () => {
       if (!isCurrent()) return
@@ -183,7 +196,9 @@ export function useMetronomePresets() {
     ) => {
       setPresets(prev => {
         const preset = prev[id]
-        if (!preset) return prev
+        if (!preset || preset.deletedAt || !isPresetOf(preset, viewerId)) {
+          return prev
+        }
 
         const updated = {
           ...preset,
@@ -194,7 +209,7 @@ export function useMetronomePresets() {
         return { ...prev, [id]: updated }
       })
     },
-    []
+    [viewerId]
   )
 
   const deletePreset = useCallback(
@@ -204,7 +219,7 @@ export function useMetronomePresets() {
 
   return {
     presets: Object.values(presets).filter(
-      preset => !preset.deletedAt && isPresetOf(preset, userId)
+      preset => !preset.deletedAt && isPresetOf(preset, viewerId)
     ),
     isLoading,
     syncError,

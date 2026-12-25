@@ -182,6 +182,59 @@ describe('metronome presets', () => {
     expect(hook.ids()).toEqual([id])
   })
 
+  it('sends nothing when another tab has switched the account', async () => {
+    localStorage.setItem(PRESETS, JSON.stringify(byId(preset('of-anna'))))
+    signIn('anna')
+    const hook = open()
+    await soon(() => expect(server.anna?.['of-anna']).toBeDefined())
+    vi.mocked(userApi.updatePreferences).mockClear()
+
+    localStorage.setItem('mirubato:user', JSON.stringify({ id: 'ben' }))
+    saveSlow(hook)
+    await settle()
+    expect(userApi.updatePreferences).not.toHaveBeenCalled()
+  })
+
+  it('gives presets to one account only when an answer is lost', async () => {
+    localStorage.setItem(PRESETS, JSON.stringify(byId(preset('a'))))
+    vi.mocked(userApi.updatePreferences).mockRejectedValueOnce(
+      new Error('offline')
+    )
+    signIn('anna')
+    const hook = open()
+    await soon(() => expect(hook.current().syncError).not.toBeNull())
+
+    signIn('ben')
+    await soon(() => expect(server.ben).toBeDefined())
+    expect(server.ben).toEqual({})
+  })
+
+  it('keeps showing the presets of the last account when signed out', () => {
+    localStorage.setItem(
+      PRESETS,
+      JSON.stringify({
+        a: { ...preset('a'), ownerId: 'anna' },
+        b: { ...preset('b'), ownerId: 'ben' },
+        c: preset('c'),
+      })
+    )
+    localStorage.setItem(
+      'mirubato:logbook:synced',
+      JSON.stringify({ userId: 'anna' })
+    )
+    expect(open().ids()).toEqual(['a', 'c'])
+  })
+
+  it('keeps presets that two open tabs save', () => {
+    const first = open()
+    const second = open()
+    const ids = [saveSlow(first), saveSlow(second)].sort()
+
+    const saved = JSON.parse(localStorage.getItem(PRESETS)!)
+    expect(Object.keys(saved).sort()).toEqual(ids)
+    expect(second.ids()).toEqual(ids)
+  })
+
   it('does not use an answer for an account that was left meanwhile', async () => {
     signIn('anna')
     const hook = open()

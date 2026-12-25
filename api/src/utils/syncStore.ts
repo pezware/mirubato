@@ -11,6 +11,11 @@ export interface SyncRecord {
   entityId: string
   /** With a `deletedAt`, the record is deleted. */
   data: SyncRecordData
+  /**
+   * The stored version that the data was made from, or null for none. If it has
+   * changed, nothing is written and the result is `stale`.
+   */
+  basedOnVersion?: number | null
 }
 
 export interface SyncSaveResult {
@@ -197,6 +202,13 @@ async function decideGroup(
   let changed = false
 
   copies.forEach((copy, position) => {
+    if (
+      copy.basedOnVersion !== undefined &&
+      copy.basedOnVersion !== (row?.version ?? null)
+    ) {
+      report(position, { action: 'stale' })
+      return
+    }
     const decision = decideSync(current, copy.data)
     if (decision.action === 'write') {
       current = { data: decision.data, deletedAt: null }

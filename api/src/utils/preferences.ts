@@ -5,21 +5,22 @@ import { saveSyncRecords } from './syncStore'
 type Preferences = Record<string, unknown>
 type Presets = Record<string, { lastModified: string }>
 
-const MAX_ATTEMPTS = 5
+const MAX_ATTEMPTS = 10
 
 async function readStored(db: D1Database, userId: string) {
   const row = await db
     .prepare(
-      `SELECT data, updated_at FROM sync_data
+      `SELECT data, updated_at, version FROM sync_data
        WHERE user_id = ?1 AND entity_type = 'user_preferences'
          AND entity_id = ?1 AND deleted_at IS NULL`
     )
     .bind(userId)
-    .first<{ data: string; updated_at: string }>()
+    .first<{ data: string; updated_at: string; version: number | null }>()
   const data = (row ? JSON.parse(row.data) : {}) as Preferences
   const { updatedAt, ...preferences } = data
   return {
     preferences,
+    version: row?.version ?? null,
     nextEditTime: editTimeAfter({ updatedAt }, row?.updated_at),
   }
 }
@@ -41,8 +42,7 @@ function mergePresets(stored: Presets = {}, sent: Presets): Presets {
 
 /**
  * Changes only the preferences that a request brings, and returns all of them.
- * Two devices can save at the same time, so this reads again after each write
- * until the change is there.
+ * If another device saves at the same time, this reads again and repeats it.
  */
 export async function updatePreferences(
   db: D1Database,
@@ -50,7 +50,7 @@ export async function updatePreferences(
   changes: Preferences
 ): Promise<Preferences> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const { preferences, nextEditTime } = await readStored(db, userId)
+    const { preferences, version, nextEditTime } = await readStored(db, userId)
     const next = { ...preferences, ...changes }
     if (changes.metronomePresets) {
       next.metronomePresets = mergePresets(
@@ -60,13 +60,15 @@ export async function updatePreferences(
     }
     if (JSON.stringify(next) === JSON.stringify(preferences)) return next
 
-    await saveSyncRecords(db, userId, [
+    const [{ action }] = await saveSyncRecords(db, userId, [
       {
         entityType: 'user_preferences',
         entityId: userId,
         data: { ...next, updatedAt: nextEditTime },
+        basedOnVersion: version,
       },
     ])
+    if (action === 'created' || action === 'updated') return next
   }
   throw new Error('Could not save the preferences: they keep changing')
 }
