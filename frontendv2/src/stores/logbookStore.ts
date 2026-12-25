@@ -911,7 +911,7 @@ export const useLogbookStore = create<LogbookState>((set, get) => ({
         isInSync || deletions[entry.id]
           ? nextEditTime({ updatedAt: deletions[entry.id] ?? entry.updatedAt })
           : entry.updatedAt
-      entriesMap.set(entry.id, { ...entry, updatedAt })
+      entriesMap.set(entry.id, { ...clean(entry), updatedAt })
     }
     saveEntries(entriesMap)
     claim('entries', entriesMap.keys())

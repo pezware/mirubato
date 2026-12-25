@@ -42,6 +42,11 @@ export function DataTransfer() {
     setProblem(null)
   }
 
+  // Closing does not stop what is running
+  const dismiss = () => {
+    if (!isBusy) close()
+  }
+
   const run = async (action: () => Promise<void>, failure: string) => {
     setIsBusy(true)
     try {
@@ -134,7 +139,7 @@ export function DataTransfer() {
 
       <Modal
         isOpen={open === 'export'}
-        onClose={close}
+        onClose={dismiss}
         title={t('privacy:export.title')}
         size="md"
       >
@@ -156,16 +161,16 @@ export function DataTransfer() {
             variant="primary"
             size="sm"
             onClick={handleExport}
-            loading={isBusy}
+            disabled={isBusy}
           >
-            {t('privacy:export.action')}
+            {isBusy ? t('common:loading') : t('privacy:export.action')}
           </Button>
         </ModalFooter>
       </Modal>
 
       <Modal
         isOpen={open === 'import'}
-        onClose={close}
+        onClose={dismiss}
         title={t('privacy:import.title')}
         size="md"
       >
@@ -228,10 +233,9 @@ export function DataTransfer() {
             variant="primary"
             size="sm"
             onClick={handleImport}
-            disabled={!data}
-            loading={isBusy}
+            disabled={isBusy || !data}
           >
-            {t('privacy:import.action')}
+            {isBusy ? t('common:loading') : t('privacy:import.action')}
           </Button>
         </ModalFooter>
       </Modal>

@@ -29,19 +29,22 @@ export function unsentChanges<T extends SyncedRecord>(kind: string) {
       } else {
         localStorage.setItem(keyOf(userId), JSON.stringify(records))
       }
+      return true
     } catch (error) {
       console.warn(`Could not note unsent ${kind}:`, error)
+      return false
     }
   }
 
   return {
     list: (userId: string | null): T[] => Object.values(read(userId)),
 
-    add(userId: string | null, records: T[]) {
-      if (records.length === 0) return
+    /** Returns whether there was room to note them. */
+    add(userId: string | null, records: T[]): boolean {
+      if (records.length === 0) return true
       const all = read(userId)
       for (const record of records) all[record.id] = record
-      write(userId, all)
+      return write(userId, all)
     },
 
     /** Leaves records alone that have changed since they were sent. */

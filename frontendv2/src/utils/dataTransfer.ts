@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { User } from '../api/auth'
 import type { Goal as PieceGoal } from '../api/goals'
 import type { Goal, LogbookEntry } from '../api/logbook'
@@ -10,12 +11,11 @@ import type { RepertoireItem } from '../api/repertoire'
 import { useAuthStore } from '../stores/authStore'
 import { useLogbookStore } from '../stores/logbookStore'
 import { readSynced, readUserId } from '../stores/logbookSyncState'
-import { importPieces } from '../stores/pieceSync'
+import { hasUnsentPieces, importPieces } from '../stores/pieceSync'
 import { usePlanningStore } from '../stores/planningStore'
 import { useRepertoireStore } from '../stores/repertoireStore'
 import {
   isPresetOf,
-  type LocalPreset,
   type LocalPresets,
   presetEditTime,
 } from './metronomePresetSync'
@@ -109,10 +109,10 @@ const readList = <T>(key: string): T[] => {
 const write = (key: string, value: unknown) =>
   localStorage.setItem(key, JSON.stringify(value))
 
-const withoutOwner = <T extends { user_id?: string }>({
+const withoutOwner = <T extends object>({
   user_id: _,
   ...record
-}: T) => record
+}: T & { user_id?: string }) => record
 
 /**
  * Loads all data, which the open page may not have needed so far. Returns
@@ -138,7 +138,6 @@ async function loadEverything(): Promise<boolean> {
     await attempt(logbook.syncWithServer)
     await attempt(pieces.syncLocalData)
   }
-  await pieces.loadGoals()
   await planning.loadPlanningData()
   if (isSynced) await planning.loadTemplates()
 
@@ -150,8 +149,18 @@ async function loadEverything(): Promise<boolean> {
   )
 }
 
+/** Another tab can sign in to another account at any time. */
+const keepAccount = () => {
+  const userId = readUserId()
+  return () => {
+    if (readUserId() !== userId) throw new Error('Another account signed in')
+  }
+}
+
 export async function collectData(): Promise<DataExport> {
+  const checkAccount = keepAccount()
   const isSynced = await loadEverything()
+  checkAccount()
   const { user } = useAuthStore.getState()
   const logbook = useLogbookStore.getState()
   const pieces = useRepertoireStore.getState()
@@ -167,10 +176,10 @@ export async function collectData(): Promise<DataExport> {
     version: VERSION,
     exportDate: new Date().toISOString(),
     dataSource: isSynced ? 'synced' : 'local',
-    logbook: logbook.entries,
+    logbook: logbook.entries.map(withoutOwner),
     goals: readList(KEYS.goals),
     repertoire: [...pieces.repertoire.values()],
-    repertoireGoals: [...pieces.goals.values()],
+    repertoireGoals: readList(KEYS.pieceGoals),
     practicePlans: planning.plans.map(withoutOwner),
     planOccurrences: planning.occurrences.map(withoutOwner),
     scoreMetadata: (readRecord(KEYS.entryScores) ??
@@ -206,98 +215,164 @@ export async function collectData(): Promise<DataExport> {
   }
 }
 
-const STATUSES: ReadonlyArray<RepertoireItem['status']> = [
-  'planned',
-  'learning',
-  'polished',
-  'dropped',
-]
+const strings = z
+  .array(z.unknown())
+  .catch([])
+  .transform(list => list.filter(item => typeof item === 'string'))
 
-/** Reads a file, without the records in it that the app could not show. */
-export function parseExport(text: string): DataExport {
+/** Earlier versions also stored times as a number. */
+const time = z
+  .union([z.string(), z.number()])
+  .refine(value => !Number.isNaN(new Date(value).getTime()))
+  .transform(value => new Date(value).toISOString())
+
+/** The records of a list that have the form that the app needs. */
+const listOf = <T>(schema: z.ZodType<T>) =>
+  z
+    .array(z.unknown())
+    .catch([])
+    .transform(list =>
+      list.flatMap(item => {
+        const { data } = schema.safeParse(item)
+        return data === undefined ? [] : [data]
+      })
+    )
+
+const record = z.record(z.string(), z.unknown())
+const text = z.string().optional().catch(undefined)
+
+const entrySchema = z
+  .looseObject({
+    id: z.string(),
+    timestamp: time,
+    duration: z.number().catch(0),
+    type: z
+      .enum([
+        'practice',
+        'performance',
+        'lesson',
+        'rehearsal',
+        'technique',
+        'status_change',
+      ])
+      .catch('practice'),
+    pieces: listOf(
+      z.looseObject({
+        title: z.string(),
+        composer: z.string().nullish().catch(null),
+      })
+    ),
+    techniques: strings,
+    goalIds: strings,
+    tags: strings,
+    notes: z.string().nullish().catch(null),
+    createdAt: time.optional().catch(undefined),
+    updatedAt: time.optional().catch(undefined),
+  })
+  .transform(({ user_id: _, createdAt, updatedAt, ...entry }) => ({
+    ...entry,
+    createdAt: createdAt ?? entry.timestamp,
+    updatedAt: updatedAt ?? entry.timestamp,
+  }))
+
+const pieceSchema = z.looseObject({
+  scoreId: z.string().min(1),
+  status: z
+    .enum(['planned', 'learning', 'polished', 'dropped'])
+    .catch('planned'),
+  difficultyRating: z.number().min(1).max(5).optional().catch(undefined),
+  personalNotes: text,
+  referenceLinks: strings,
+})
+
+const beats = z.array(z.boolean())
+/** What the server requires. It refuses all presets for one that lacks it. */
+const presetSchema = z.looseObject({
+  name: z.string(),
+  bpm: z.number(),
+  beatsPerMeasure: z.number(),
+  beatValue: z.number(),
+  volume: z.number(),
+  selectedPattern: z.string().max(100),
+  customPattern: z
+    .object({
+      accent: beats,
+      click: beats,
+      woodblock: beats,
+      shaker: beats,
+      triangle: beats,
+    })
+    .optional()
+    .catch(undefined),
+  createdAt: z.string().max(40),
+  lastModified: z.string().max(40),
+})
+
+const goalSchema = z.looseObject({ id: z.string(), title: z.string() })
+
+const fileSchema = z.object({
+  version: z.string(),
+  exportDate: z.string(),
+  dataSource: z.enum(['local', 'synced']).catch('local'),
+  logbook: listOf(entrySchema),
+  goals: listOf(goalSchema),
+  repertoire: listOf(pieceSchema),
+  repertoireGoals: listOf(goalSchema),
+  practicePlans: listOf(
+    z.looseObject({
+      id: z.string(),
+      title: z.string(),
+      schedule: z.looseObject({ kind: z.string() }),
+    })
+  ),
+  planOccurrences: listOf(
+    z.looseObject({
+      id: z.string(),
+      planId: z.string(),
+      segments: z.array(z.looseObject({})).optional().catch(undefined),
+    })
+  ),
+  scoreMetadata: record.catch({}),
+  repertoireScoreMetadata: listOf(
+    z.looseObject({ id: z.string(), title: z.string() })
+  ),
+  customTechniques: strings,
+  customInstruments: strings,
+  metronomePresets: record.catch({}),
+  metronomeSettings: record.nullable().catch(null),
+  autoLoggingConfig: record.nullable().catch(null),
+  planTemplates: listOf(z.looseObject({ id: z.string() })),
+  profile: z
+    .object({ id: text, email: text, displayName: text, createdAt: text })
+    .catch({}),
+  preferences: record.catch({}),
+})
+
+/** Reads a file, without the records in it that the app could not use. */
+export function parseExport(content: string): DataExport {
   let file: unknown
   try {
-    file = JSON.parse(text)
+    file = JSON.parse(content)
   } catch {
     throw new ImportFileError('unreadable')
   }
-  if (
-    !isRecord(file) ||
-    typeof file.version !== 'string' ||
-    typeof file.exportDate !== 'string'
-  ) {
-    throw new ImportFileError('notOurs')
-  }
-  if (Number.parseInt(file.version, 10) > NEWEST_READABLE) {
+  const { data } = fileSchema.safeParse(file)
+  if (!data) throw new ImportFileError('notOurs')
+  if (Number.parseInt(data.version, 10) > NEWEST_READABLE) {
     throw new ImportFileError('tooNew')
   }
 
-  const data = file
-  const records = <T>(key: keyof DataExport, required: string[]): T[] => {
-    const list = data[key]
-    if (!Array.isArray(list)) return []
-    return list.filter(
-      record =>
-        isRecord(record) &&
-        required.every(field => typeof record[field] === 'string')
-    )
-  }
-  const strings = (key: keyof DataExport): string[] => {
-    const list = data[key]
-    return Array.isArray(list)
-      ? list.filter(value => typeof value === 'string')
-      : []
-  }
-  const record = (key: keyof DataExport) => {
-    const value = data[key]
-    return isRecord(value) ? value : null
-  }
-
+  // Version 2.0 could hold deleted presets, and those of other accounts
+  const presets = Object.entries(data.metronomePresets).filter(([, value]) => {
+    const { data: preset } = presetSchema.safeParse(value)
+    if (!preset || preset.deletedAt) return false
+    return !preset.ownerId || preset.ownerId === data.profile.id
+  })
+  // The schema covers what the app relies on, not every field of the types
   return {
-    version: file.version,
-    exportDate: file.exportDate,
-    dataSource: file.dataSource === 'synced' ? 'synced' : 'local',
-    logbook: records<LogbookEntry>('logbook', ['id', 'timestamp']),
-    goals: records<Goal>('goals', ['id', 'title']),
-    repertoire: records<RepertoireItem>('repertoire', ['scoreId']).map(
-      ({ difficultyRating: rating, ...item }) => ({
-        ...item,
-        status: STATUSES.includes(item.status) ? item.status : 'planned',
-        difficultyRating:
-          typeof rating === 'number' && rating >= 1 && rating <= 5
-            ? rating
-            : undefined,
-      })
-    ),
-    repertoireGoals: records<PieceGoal>('repertoireGoals', ['id', 'title']),
-    practicePlans: records<PracticePlan>('practicePlans', [
-      'id',
-      'title',
-    ]).filter(plan => isRecord(plan.schedule)),
-    planOccurrences: records<PlanOccurrence>('planOccurrences', [
-      'id',
-      'planId',
-    ]),
-    scoreMetadata: (record('scoreMetadata') ??
-      {}) as DataExport['scoreMetadata'],
-    repertoireScoreMetadata: records<ScoreName>('repertoireScoreMetadata', [
-      'id',
-      'title',
-    ]),
-    customTechniques: strings('customTechniques'),
-    customInstruments: strings('customInstruments'),
-    metronomePresets: Object.fromEntries(
-      Object.entries(record('metronomePresets') ?? {}).filter(
-        (entry): entry is [string, LocalPreset] =>
-          isRecord(entry[1]) && typeof entry[1].name === 'string'
-      )
-    ),
-    metronomeSettings: record('metronomeSettings'),
-    autoLoggingConfig: record('autoLoggingConfig'),
-    planTemplates: records<PlanTemplate>('planTemplates', ['id']),
-    profile: record('profile') ?? {},
-    preferences: (record('preferences') ?? {}) as DataExport['preferences'],
-  }
+    ...data,
+    metronomePresets: Object.fromEntries(presets),
+  } as unknown as DataExport
 }
 
 const union = (present: string[], added: string[]) => [
@@ -355,11 +430,17 @@ function importSettings(data: DataExport): void {
  * sent later.
  */
 export async function importData(data: DataExport): Promise<boolean | null> {
+  const checkAccount = keepAccount()
   importSettings(data)
   addMissing(KEYS.pieceGoals, data.repertoireGoals)
+  const goals = readList<PieceGoal>(KEYS.pieceGoals)
+  useRepertoireStore.setState({
+    goals: new Map(goals.map(goal => [goal.id, goal])),
+  })
 
   const logbook = useLogbookStore.getState()
   await logbook.importEntries(data.logbook)
+  checkAccount()
   logbook.importGoals(data.goals)
   importPieces(data.repertoire)
   await usePlanningStore
@@ -368,14 +449,17 @@ export async function importData(data: DataExport): Promise<boolean | null> {
 
   await logbook.loadEntries()
   const pieces = useRepertoireStore.getState()
-  await pieces.loadGoals()
   await pieces.loadRepertoire()
 
   if (!useAuthStore.getState().isAuthenticated) return null
   try {
     const { failed } = await logbook.syncWithServer()
     await pieces.syncLocalData()
-    return failed === 0 && !usePlanningStore.getState().hasUnsentPlans()
+    return (
+      failed === 0 &&
+      !hasUnsentPieces() &&
+      !usePlanningStore.getState().hasUnsentPlans()
+    )
   } catch (error) {
     console.warn('Could not send the imported data yet:', error)
     return false

@@ -1,3 +1,4 @@
+import { AxiosError, type AxiosResponse } from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LogbookEntry } from '../../api/logbook'
 import type { PlanOccurrence, PracticePlan } from '../../api/planning'
@@ -30,6 +31,14 @@ interface Account {
 /** What the server has stored, by account. */
 let server: Record<string, Account>
 let isReachable: boolean
+let refusedId: string | null
+
+const refuse = (ids: string[]) => {
+  if (refusedId === null || !ids.includes(refusedId)) return
+  throw new AxiosError('Bad request', undefined, undefined, undefined, {
+    status: 400,
+  } as AxiosResponse)
+}
 
 const account = () => {
   if (!isReachable) throw new Error('Network Error')
@@ -61,13 +70,17 @@ const post = async (url: string, body: unknown) => {
   const { entries, plans, occurrences, pieces } = account()
   if (url === '/api/repertoire') {
     const piece = body as RepertoireItem
+    refuse([piece.scoreId])
     pieces[piece.scoreId] = { ...piece, id: piece.scoreId, updatedAt: 1 }
     return { data: { item: pieces[piece.scoreId] } }
   }
   if (url === '/api/sync/pull') {
     return {
       data: {
-        entries: present(entries),
+        entries: present(entries).map(entry => ({
+          ...entry,
+          user_id: 'anna',
+        })),
         goals: [],
         practicePlans: present(plans),
         planOccurrences: present(occurrences),
@@ -85,6 +98,7 @@ const post = async (url: string, body: unknown) => {
       planOccurrences?: PlanOccurrence[]
     }
   }
+  refuse((changes.entries ?? []).map(({ id }) => id))
   const rejected = [
     ...save(entries, changes.entries),
     ...save(plans, changes.practicePlans),
@@ -150,6 +164,8 @@ const entry = (id: string, details: Partial<LogbookEntry> = {}) =>
     techniques: [],
     goalIds: [],
     tags: [],
+    notes: null,
+    mood: null,
     metadata: { source: 'manual' },
     createdAt: '2026-01-01T10:00:00.000Z',
     updatedAt: '2026-01-01T10:00:00.000Z',
@@ -161,6 +177,11 @@ const preset = (details = {}) => ({
   id: 'preset-1',
   name: 'Waltz',
   bpm: 90,
+  beatsPerMeasure: 3,
+  beatValue: 4,
+  volume: 50,
+  selectedPattern: 'default',
+  createdAt: '2026-01-01T10:00:00.000Z',
   lastModified: '2026-01-01T10:00:00.000Z',
   ...details,
 })
@@ -216,6 +237,7 @@ describe('all data in a file', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     server = {}
     isReachable = true
+    refusedId = null
     vi.mocked(apiClient.post).mockImplementation(post as never)
     vi.mocked(apiClient.get).mockImplementation((async (url: string) =>
       url === '/api/repertoire'
@@ -398,16 +420,97 @@ describe('all data in a file', () => {
   it('holds nothing of another account, and no account ids', async () => {
     await fill()
     await signIn('anna')
+    await plans().loadPlanningData()
+    useNewDevice()
+    await signIn('anna')
     put('mirubato-metronome-presets', {
       mine: preset({ id: 'mine', ownerId: 'anna' }),
       deleted: preset({ id: 'deleted', deletedAt: '2026-01-01' }),
       other: preset({ id: 'other', ownerId: 'ben' }),
     })
     const { profile: _, ...exported } = await collectData()
+    expect(exported.logbook).toHaveLength(1)
+    expect(exported.practicePlans).toHaveLength(1)
     expect(Object.keys(exported.metronomePresets)).toEqual(['mine'])
     expect(exported.planTemplates.map(({ id }) => id)).toEqual(['mine'])
     const { planTemplates: __, ...rest } = exported
     expect(JSON.stringify(rest)).not.toContain('anna')
+  })
+
+  it.each(['entry-1', 'waltz-chopin'])(
+    'says so if the server refuses a record: %s',
+    async id => {
+      await fill()
+      const exported = throughFile(await collectData())
+      useNewDevice()
+      await signIn('anna')
+      refusedId = id
+      expect(await importData(exported)).toBe(false)
+    }
+  )
+
+  it('keeps goals that the server does not have', async () => {
+    await fill()
+    await signIn('anna')
+    const exported = await collectData()
+    await wait()
+    expect(exported.repertoireGoals).toHaveLength(1)
+    expect((await collectData()).repertoireGoals).toHaveLength(1)
+
+    useNewDevice()
+    await signIn('anna')
+    await importData(throughFile(exported))
+    await wait()
+    expect((await collectData()).repertoireGoals).toHaveLength(1)
+    expect(pieces().goals.size).toBe(1)
+  })
+
+  it('gives the records to the account that imports them', async () => {
+    await fill()
+    const exported = throughFile(await collectData())
+    useNewDevice()
+    await signIn('ben')
+    await importData(exported)
+    expect(
+      JSON.parse(localStorage.getItem('mirubato-metronome-presets')!)[
+        'preset-1'
+      ].ownerId
+    ).toBe('ben')
+    for (const kind of ['plans', 'occurrences']) {
+      const [stored] = JSON.parse(
+        localStorage.getItem(`mirubato:planning:${kind}`)!
+      )
+      expect(stored.user_id).toBe('ben')
+    }
+  })
+
+  it.each([
+    'mirubato:planning:plans',
+    'mirubato:unsent:plans:',
+    'mirubato:unsent:pieces:',
+  ])('fails if there is no room for %s', async full => {
+    await fill()
+    const exported = throughFile(await collectData())
+    useNewDevice()
+    vi.mocked(localStorage.setItem).mockImplementation((key, value) => {
+      if (key === full) throw new Error('QuotaExceededError')
+      disk.set(key, value)
+    })
+    await expect(importData(exported)).rejects.toThrow()
+  })
+
+  it('stops if another account signs in meanwhile', async () => {
+    await fill()
+    const exported = throughFile(await collectData())
+    useNewDevice()
+    await signIn('anna')
+    vi.mocked(apiClient.post).mockImplementationOnce((async () => {
+      put('mirubato:user', { id: 'ben' })
+      localStorage.setItem('auth-token', 'of-ben')
+      throw new Error('Network Error')
+    }) as never)
+    await expect(importData(exported)).rejects.toThrow('Another account')
+    expect(pieces().repertoire.size).toBe(0)
   })
 
   it.each([
@@ -420,30 +523,64 @@ describe('all data in a file', () => {
   })
 
   it('takes the usable records of an older or damaged file', async () => {
+    const { pieces: _, techniques: __, ...bare } = entry('bare')
+    const pattern = (id: string, details = {}) => ({
+      [id]: preset({ id, ...details }),
+    })
     const file = parseExport(
       JSON.stringify({
         version: '2.0',
         exportDate: '2026-01-01',
-        logbook: [null, entry('entry-1'), { id: 3 }],
+        profile: { id: 'anna', email: { not: 'text' } },
+        logbook: [
+          null,
+          { id: 3 },
+          { ...entry('no time'), timestamp: 'never' },
+          { ...entry('numbers'), timestamp: 1767261600000, updatedAt: 1 },
+          bare,
+        ],
         repertoire: [
-          { scoreId: 'waltz-chopin', status: 'bogus', difficultyRating: 99 },
+          {
+            scoreId: 'waltz-chopin',
+            status: 'bogus',
+            difficultyRating: 99,
+            referenceLinks: 'http://a',
+          },
           { status: 'planned' },
         ],
         practicePlans: [{ id: 'plan-1', title: 'No schedule' }],
         planOccurrences: [{ id: 'occurrence-1', planId: 'plan-1' }],
-        metronomePresets: null,
+        metronomePresets: {
+          ...pattern('own', { ownerId: 'anna' }),
+          ...pattern('other', { ownerId: 'ben' }),
+          ...pattern('deleted', { deletedAt: '2026-01-01' }),
+          ...pattern('incomplete', { bpm: undefined }),
+        },
         customTechniques: 'trill',
         recentScoreSearches: ['bach'],
       })
     )
-    expect(await importData(file)).toBeNull()
+    expect(file.profile.email).toBeUndefined()
+    await signIn('ben')
+    expect(await importData(file)).toBe(true)
+
     const after = await collectData()
-    expect(after.logbook).toHaveLength(1)
+    expect(after.logbook.map(({ id }) => id).sort()).toEqual([
+      'bare',
+      'numbers',
+    ])
+    const entries = Object.fromEntries(after.logbook.map(e => [e.id, e]))
+    expect(entries.numbers.timestamp).toBe('2026-01-01T10:00:00.000Z')
+    expect(entries.bare).toMatchObject({ pieces: [], techniques: [] })
     expect(after.repertoire).toMatchObject([
       { scoreId: 'waltz-chopin', status: 'planned' },
     ])
-    expect(after.repertoire[0].difficultyRating).toBeUndefined()
     expect(after.practicePlans).toEqual([])
     expect(after.planOccurrences).toEqual([])
+    expect(
+      Object.keys(
+        JSON.parse(localStorage.getItem('mirubato-metronome-presets')!)
+      )
+    ).toEqual(['own'])
   })
 })
