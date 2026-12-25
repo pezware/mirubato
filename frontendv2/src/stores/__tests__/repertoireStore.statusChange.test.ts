@@ -1,14 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { goalsApi, type Goal } from '@/api/goals'
+import type { Goal } from '@/api/goals'
 import type { LogbookEntry } from '@/api/logbook'
 import type { RepertoireItem } from '@/api/repertoire'
 
-const { createEntry } = vi.hoisted(() => ({ createEntry: vi.fn() }))
+const { createEntry, getEntries } = vi.hoisted(() => ({
+  createEntry: vi.fn(),
+  getEntries: vi.fn(),
+}))
 
 vi.mock('../logbookStore', () => ({
   useLogbookStore: { getState: () => ({ createEntry }) },
 }))
-vi.mock('@/api/goals', () => ({ goalsApi: { create: vi.fn() } }))
+vi.mock('@/api/logbook', () => ({ logbookApi: { getEntries } }))
 vi.mock('@/api/repertoire', () => ({
   repertoireApi: { update: vi.fn().mockResolvedValue(undefined) },
 }))
@@ -61,34 +64,13 @@ describe('repertoireStore status changes (issue #602)', () => {
   )
 
   it('leaves saved status changes out of a new goal starting value', async () => {
-    const byTitle = {
-      ...practice,
-      id: 'by-title',
-      scoreId: undefined,
-      pieces: [{ title: 'Sonata', composer: 'Mozart' }],
-      duration: 12,
-    }
-    const other = { ...practice, id: 'other', scoreId: 'etude-chopin' }
-    localStorage.setItem(
-      'mirubato:logbook:entries',
-      JSON.stringify([practice, statusChange, byTitle, other])
-    )
+    getEntries.mockResolvedValue([practice, statusChange])
 
     await expect(
       useRepertoireStore
         .getState()
         .initializeGoalWithHistory(scoreId, 'practice_time')
-    ).resolves.toBe(42)
-
-    const create = vi.mocked(goalsApi.create)
-    create.mockResolvedValue({ id: 'new' } as Goal)
-    useRepertoireStore.setState({ isLocalMode: false, goals: new Map() })
-    await useRepertoireStore
-      .getState()
-      .createGoal({ title: 'Goal', type: 'practice_time', scoreId })
-    expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({ currentValue: 42 })
-    )
+    ).resolves.toBe(30)
   })
 
   it('sends cleared notes, and leaves notes alone in other changes', async () => {

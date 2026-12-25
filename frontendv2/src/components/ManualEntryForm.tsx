@@ -606,7 +606,7 @@ export default function ManualEntryForm({
         // The entry keeps the rest, such as its goals and practice plan
         const [before] = entry.pieces ?? []
         const [after] = shownFields.pieces
-        const getScoreId = (piece?: typeof after) =>
+        const getScoreId = (piece?: LogbookEntry['pieces'][number]) =>
           generateNormalizedScoreId(piece?.title ?? '', piece?.composer)
         // Its link to a piece by name must not stay with the old name
         const hasOldLink =

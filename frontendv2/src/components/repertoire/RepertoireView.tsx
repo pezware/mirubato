@@ -18,10 +18,14 @@ import { EditNotesModal } from './EditNotesModal'
 import { RepertoireStats } from '../practice-reports/RepertoireStats'
 import ManualEntryForm from '@/components/ManualEntryForm'
 import { toTitleCase } from '@/utils/textFormatting'
-import { parseScoreId } from '@/utils/scoreIdNormalizer'
+import {
+  generateNormalizedScoreId,
+  isSameScore,
+  parseScoreId,
+} from '@/utils/scoreIdNormalizer'
 import { Music } from 'lucide-react'
 import { useSubmissionProtection } from '@/hooks/useSubmissionProtection'
-import { isEntryOfScore, isPracticeEntry } from '@/utils/practiceEntries'
+import { isPracticeEntry } from '@/utils/practiceEntries'
 
 interface RecentPractice {
   id: string
@@ -122,11 +126,30 @@ export default function RepertoireView({ analytics }: RepertoireViewProps) {
 
       // Get practice data from analytics
       // First try to match by scoreId, then fall back to matching by piece title/composer
-      const practiceSessions = analytics.filteredEntries.filter(
-        entry =>
-          // Status changes are history, not practice
-          isPracticeEntry(entry) && isEntryOfScore(entry, item.scoreId)
-      )
+      const practiceSessions = analytics.filteredEntries.filter(entry => {
+        // Status changes are history, not practice
+        if (!isPracticeEntry(entry)) return false
+
+        // Direct scoreId match using normalized comparison
+        if (entry.scoreId && isSameScore(entry.scoreId, item.scoreId)) {
+          return true
+        }
+
+        // For logbook pieces without scoreId, match by title and composer from pieces array
+        if (!entry.scoreId && entry.pieces && entry.pieces.length > 0) {
+          // Check if any piece in the entry matches
+          return entry.pieces.some(piece => {
+            // Generate normalized scoreId for the piece and compare
+            const pieceScoreId = generateNormalizedScoreId(
+              piece.title || '',
+              piece.composer || ''
+            )
+            return isSameScore(pieceScoreId, item.scoreId)
+          })
+        }
+
+        return false
+      })
 
       // For logbook pieces, the scoreId is in format "title-composer"
       // We need to extract the title and composer from the scoreId
@@ -302,9 +325,26 @@ export default function RepertoireView({ analytics }: RepertoireViewProps) {
   // If viewing a piece detail
   if (selectedPiece) {
     // Get all practice sessions for this piece
-    const pieceEntries = analytics.filteredEntries.filter(entry =>
-      isEntryOfScore(entry, selectedPiece.scoreId)
-    )
+    const pieceEntries = analytics.filteredEntries.filter(entry => {
+      // Direct scoreId match using normalized comparison
+      if (entry.scoreId && isSameScore(entry.scoreId, selectedPiece.scoreId)) {
+        return true
+      }
+
+      // For logbook pieces without scoreId, match by title and composer
+      if (!entry.scoreId && entry.pieces && entry.pieces.length > 0) {
+        return entry.pieces.some(piece => {
+          // Generate normalized scoreId for the piece and compare
+          const pieceScoreId = generateNormalizedScoreId(
+            piece.title || '',
+            piece.composer || ''
+          )
+          return isSameScore(pieceScoreId, selectedPiece.scoreId)
+        })
+      }
+
+      return false
+    })
 
     // Convert LogbookEntry to PracticeSession format
     const practiceSessions = pieceEntries.map(entry => ({

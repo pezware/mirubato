@@ -53,7 +53,6 @@ export interface CreateGoalInput {
   description?: string
   type: GoalType
   targetValue?: number
-  currentValue?: number
   targetDate?: string
   scoreId?: string
   measures?: string[]
