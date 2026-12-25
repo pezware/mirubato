@@ -69,7 +69,7 @@ Fixed issue where repertoire deletions and dissociations made offline weren't sy
 - **After sign-in and on opening the app**: `syncWithServer()` fetches the server's data first, then pushes only the entries and goals the server hasn't confirmed yet. A page change refreshes at most every 5 minutes; otherwise it only pushes what is waiting.
 - **What still has to be pushed**: `frontendv2/src/stores/logbookSyncState.ts` remembers the `updatedAt` the server confirmed per entry, plus the deletions that are waiting. Both belong to one account; another account's data is set aside at sign-in. Every push checks this, not only the one at sign-in.
 - **Several tabs**: localStorage is the source of truth. Each change starts from the stored logbook, and a tab shows what another one stored (`storage` event).
-- **Realtime catch-up**: every WebSocket connection sends SYNC_REQUEST with `lastSeq`. `lastSeq` moves on only after a full fetch or a finished catch-up, not after single live events.
+- **Realtime catch-up**: every WebSocket connection sends SYNC_REQUEST with `lastSeq`. `lastSeq` moves on only after a finished catch-up, not after single live events.
 - **Conflict handling**: last-write-wins by `updatedAt`, decided on the server by `decideSync` in `@mirubato/utils`. The app adopts the server's copy when its own was refused.
 
 ## Realtime Sync (WebSocket + Durable Object)
@@ -78,7 +78,7 @@ Fixed issue where repertoire deletions and dissociations made offline weren't sy
 
 - Connects to `wss://sync.mirubato.com/sync/ws?userId=...&token=...`
 - Sends SYNC_REQUEST on every connection
-- `lastSyncTime` and `lastSeq` are cleared at sign-in to force a full sync
+- `lastSyncTime` and `lastSeq` are cleared at sign-in, sign-out and a switch of accounts to force a full sync
 - Handles inbound events: `ENTRY_*`, `BULK_SYNC`, `PIECE_*`, invokes registered handlers
 - Tracks `lastSyncTime` in localStorage (only for data events, not control messages)
 - Exposes connection state

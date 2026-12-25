@@ -8,6 +8,7 @@ import {
 } from 'react-router-dom'
 import { useAuthStore } from './stores/authStore'
 import { useLogbookStore } from './stores/logbookStore'
+import { readUserId } from './stores/logbookSyncState'
 import { useRepertoireStore } from './stores/repertoireStore'
 import { AutoLoggingProvider } from './modules/auto-logging'
 import { runLowercaseMigration } from './utils/migrations/lowercaseMigration'
@@ -161,8 +162,7 @@ function App() {
     const followOtherTab = async ({ key }: StorageEvent) => {
       if (key !== 'mirubato:user' && key !== null) return
       const { user, endSession } = useAuthStore.getState()
-      const stored = localStorage.getItem('mirubato:user')
-      const storedId = stored ? (JSON.parse(stored) as { id: string }).id : null
+      const storedId = readUserId()
       if (storedId === (user?.id ?? null)) return
       if (user) await endSession()
       if (storedId) await refreshAuth()

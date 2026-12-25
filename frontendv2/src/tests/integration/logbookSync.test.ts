@@ -146,7 +146,6 @@ describe('logbook sync', () => {
       goals: [],
       syncToken: '',
       timestamp: '',
-      lastSeq: 7,
     }))
     push
       .mockReset()
@@ -167,7 +166,6 @@ describe('logbook sync', () => {
     expect(pull.mock.invocationCallOrder[0]).toBeLessThan(
       push.mock.invocationCallOrder[0]
     )
-    expect(disk['mirubato:lastSeq']).toBe('7')
   })
 
   it('sends nothing when nothing changed, also after opening the app again', async () => {
@@ -707,12 +705,14 @@ describe('logbook sync', () => {
       await signIn('anna')
       const annasServer = server
       signOut()
+      disk['mirubato:lastSeq'] = '7'
       await store().createEntry(entry('ignored'))
       const [signedOut] = ids().filter(id => id !== 'of-anna')
       await signIn('ben', new Server())
 
       expect(ids()).toEqual([signedOut])
       expect(store().goals).toEqual([])
+      expect(disk['mirubato:lastSeq']).toBeUndefined()
       expect(disk[GOALS_KEY]).toBe('[]')
       expect(server.entries().map(({ id }) => id)).toEqual([signedOut])
 
@@ -743,7 +743,6 @@ describe('logbook sync', () => {
       await store().updateEntry('e1', { notes: 'of anna' })
       await store().pushLocalEntriesToServer()
       push.mockClear()
-      delete disk['mirubato:lastSeq']
       pull.mockImplementationOnce(async () => {
         disk['mirubato:user'] = JSON.stringify({ id: 'ben' })
         return {
@@ -751,13 +750,11 @@ describe('logbook sync', () => {
           goals: [],
           syncToken: '',
           timestamp: '',
-          lastSeq: 9,
         }
       })
 
       await expect(store().syncWithServer()).rejects.toThrow()
       expect(push).not.toHaveBeenCalled()
-      expect(disk['mirubato:lastSeq']).toBeUndefined()
       expect(onDisk()).toEqual(['e1'])
     })
 

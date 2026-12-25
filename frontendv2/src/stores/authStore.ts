@@ -332,7 +332,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           try {
             const pushResult = await logbookStore.syncWithServer()
             console.log(
-              `📤 Pushed ${pushResult.pushed} local entries to server (${pushResult.failed} failed)`
+              `📤 Synced the logbook: ${pushResult.pushed} changes sent (${pushResult.failed} failed)`
             )
           } catch (error) {
             console.warn('Failed to sync the logbook:', error)
@@ -450,7 +450,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             try {
               const pushResult = await logbookStore.syncWithServer()
               console.log(
-                `📤 Pushed ${pushResult.pushed} local entries to server (${pushResult.failed} failed)`
+                `📤 Synced the logbook: ${pushResult.pushed} changes sent (${pushResult.failed} failed)`
               )
             } catch (error) {
               console.warn('Failed to sync the logbook:', error)
@@ -752,7 +752,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             try {
               const pushResult = await logbookStore.syncWithServer()
               console.log(
-                `📤 Pushed ${pushResult.pushed} local entries to server (${pushResult.failed} failed)`
+                `📤 Synced the logbook: ${pushResult.pushed} changes sent (${pushResult.failed} failed)`
               )
             } catch (error) {
               console.warn('Failed to sync the logbook:', error)

@@ -6,8 +6,6 @@ export interface SyncData {
   goals: Goal[]
   syncToken: string
   timestamp: string
-  /** Everything up to this sequence number is included. */
-  lastSeq?: number
 }
 
 export interface EntryDeletion {

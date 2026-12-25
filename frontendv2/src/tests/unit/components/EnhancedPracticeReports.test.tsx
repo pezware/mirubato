@@ -60,6 +60,9 @@ vi.mock('../../../components/practice-reports/views/OverviewView', () => ({
 
     return (
       <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
+        <p data-testid="notes">
+          {analytics.filteredEntries.map(entry => entry.notes).join()}
+        </p>
         <div className="w-full">
           <div className="space-y-3">
             <div
@@ -495,6 +498,26 @@ describe('EnhancedReports', () => {
     await waitFor(() => {
       expect(screen.getByTestId('manual-entry-form')).toBeInTheDocument()
     })
+  })
+
+  it('should show an edit that changes neither the time nor the duration', async () => {
+    const show = (notes: string, updatedAt: string) => {
+      vi.mocked(useLogbookStore).mockReturnValue({
+        entries: [{ ...mockEntries[0], notes, updatedAt }],
+        deleteEntry: mockDeleteEntry,
+        loadEntries: vi.fn(),
+      })
+      return (
+        <MemoryRouter initialEntries={['/']}>
+          <EnhancedReports />
+        </MemoryRouter>
+      )
+    }
+    const { rerender } = render(show('before', '2026-01-01T10:00:00.000Z'))
+    expect(await screen.findByTestId('notes')).toHaveTextContent('before')
+
+    rerender(show('after', '2026-01-01T11:00:00.000Z'))
+    expect(screen.getByTestId('notes')).toHaveTextContent('after')
   })
 
   it('should handle empty entries state', async () => {

@@ -161,7 +161,6 @@ interface LogbookState {
 const ENTRIES_KEY = 'mirubato:logbook:entries'
 const GOALS_KEY = 'mirubato:logbook:goals'
 const SCORE_METADATA_KEY = 'mirubato:logbook:scoreMetadata'
-const LAST_SEQ_KEY = 'mirubato:lastSeq'
 const DAMAGED_KEY = 'mirubato:logbook:damaged'
 
 /**
@@ -568,14 +567,6 @@ const pullAndPush = async (userId: string | null): Promise<SyncCounts> => {
     for (const id of Object.keys(synced.entries)) synced.entries[id] = ''
     for (const [id, entry] of copies) synced.entries[id] = entry.updatedAt
   })
-  if (typeof pulled.lastSeq === 'number') {
-    // The live connection continues from here
-    try {
-      localStorage.setItem(LAST_SEQ_KEY, String(pulled.lastSeq))
-    } catch {
-      // It then starts from where it was before
-    }
-  }
   set({ lastSyncTime: new Date() })
   return pushChanges(userId, copies)
 }
@@ -723,6 +714,11 @@ const syncAccount = (
         showGoals(goals)
       }
     )
+    if (switched) {
+      // The live connection starts over for this account
+      localStorage.removeItem('mirubato:lastSeq')
+      localStorage.removeItem('mirubato:lastSyncTime')
+    }
     if (get().isRealtimeSyncEnabled && !isConnectionCurrent()) {
       // What waits there belongs to the account before
       getWebSocketSync().resetOfflineQueue()

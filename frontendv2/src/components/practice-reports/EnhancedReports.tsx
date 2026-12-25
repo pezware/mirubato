@@ -180,7 +180,7 @@ export default function EnhancedReports({
   // Generate entries hash for caching
   const entriesHash = useMemo(() => {
     return filteredEntries
-      .map(e => `${e.id}_${e.timestamp}_${e.duration}_${e.type}`)
+      .map(e => `${e.id}_${e.timestamp}_${e.duration}_${e.type}_${e.updatedAt}`)
       .join('_')
   }, [filteredEntries])
 

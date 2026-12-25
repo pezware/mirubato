@@ -121,15 +121,6 @@ export class DatabaseHelpers {
     }
   }
 
-  /** The highest sequence number of a user's records, deleted ones included. */
-  async getLastSeq(userId: string): Promise<number> {
-    const lastSeq = await this.db
-      .prepare('SELECT MAX(seq) AS seq FROM sync_data WHERE user_id = ?')
-      .bind(userId)
-      .first<number>('seq')
-    return lastSeq ?? 0
-  }
-
   /**
    * Get sync metadata
    */
