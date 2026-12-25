@@ -3,7 +3,11 @@ import { create } from 'zustand'
 import { authApi, type User } from '../api/auth'
 import { useLogbookStore } from './logbookStore'
 import { usePlanningStore } from './planningStore'
-import { isSetAsideForOther } from './logbookSyncState'
+import {
+  isSetAsideForOther,
+  readUserId,
+  removeSetAside,
+} from './logbookSyncState'
 import { userApi } from '../api/user'
 
 // Type for repertoire store to avoid circular imports
@@ -712,6 +716,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (error) {
       const wasAnswered = isAxiosError(error) && error.response !== undefined
       if (wasAnswered || !(await isAccountGone())) throw error
+    }
+
+    const signedInId = readUserId()
+    if (signedInId !== null && signedInId !== userId) {
+      // Another tab has signed in to another account meanwhile, which has set
+      // the records of this one aside
+      removeSetAside(userId)
+      sessionStorage.setItem(ACCOUNT_DELETED_KEY, 'true')
+      return
     }
 
     await get().endSession()

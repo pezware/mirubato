@@ -106,6 +106,10 @@ export function readUserId(): string | null {
   return (readJson(USER_KEY) as { id?: string } | null)?.id ?? null
 }
 
+/** Forgets the unsent records of an account that no longer exists. */
+export const removeSetAside = (userId: string) =>
+  localStorage.removeItem(SET_ASIDE_KEY + userId)
+
 /** Whether a key holds unsent records of another account on this device. */
 export const isSetAsideForOther = (key: string, userId: string | null) =>
   key.startsWith(SET_ASIDE_KEY) && key !== SET_ASIDE_KEY + userId
@@ -137,7 +141,9 @@ export function switchAccount(
   const userId = readUserId()
   const synced = readSynced()
   if (!userId || synced.userId === userId) return false
-  if (!synced.userId) {
+
+  const returning = readJson(SET_ASIDE_KEY + userId) as SetAside | null
+  if (!synced.userId && !returning) {
     updateSynced(state => (state.userId = userId))
     return false
   }
@@ -145,7 +151,9 @@ export function switchAccount(
   const deletions = readDeletions()
   const leaving: SetAside = { entries: [], goals: [], deletions: {} }
   // Only there if an earlier switch was interrupted
-  const interrupted = readJson(SET_ASIDE_KEY + synced.userId) as SetAside | null
+  const interrupted = synced.userId
+    ? (readJson(SET_ASIDE_KEY + synced.userId) as SetAside | null)
+    : null
   const ownEntries = new Map(entries)
   const ownGoals = new Map(goals)
   for (const [id, updatedAt] of Object.entries(synced.entries)) {
@@ -163,15 +171,17 @@ export function switchAccount(
     ownGoals.delete(id)
   }
 
-  const returning = readJson(SET_ASIDE_KEY + userId) as SetAside | null
   for (const entry of returning?.entries ?? []) ownEntries.set(entry.id, entry)
   for (const goal of returning?.goals ?? []) ownGoals.set(goal.id, goal)
 
-  writeJson(SET_ASIDE_KEY + synced.userId, {
-    entries: [...(interrupted?.entries ?? []), ...leaving.entries],
-    goals: [...(interrupted?.goals ?? []), ...leaving.goals],
-    deletions: { ...interrupted?.deletions, ...leaving.deletions },
-  } satisfies SetAside)
+  // Nobody was synced here before if that account has been deleted
+  if (synced.userId) {
+    writeJson(SET_ASIDE_KEY + synced.userId, {
+      entries: [...(interrupted?.entries ?? []), ...leaving.entries],
+      goals: [...(interrupted?.goals ?? []), ...leaving.goals],
+      deletions: { ...interrupted?.deletions, ...leaving.deletions },
+    } satisfies SetAside)
+  }
   save(ownEntries, ownGoals)
   writeDeletions({ ...deletions, ...returning?.deletions })
   writeJson(SYNCED_KEY, { userId, entries: {}, goals: {} })

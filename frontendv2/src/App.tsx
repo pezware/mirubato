@@ -161,12 +161,13 @@ function App() {
   // with the data of the account before
   useEffect(() => {
     const followOtherTab = async ({ key, newValue }: StorageEvent) => {
+      const { user, endSession } = useAuthStore.getState()
       if (key === ACCOUNT_DELETED_KEY && newValue) {
-        window.location.replace('/')
+        // This tab may have noticed the end of the session already
+        if (!user || user.id === newValue) window.location.replace('/')
         return
       }
       if (key !== 'mirubato:user' && key !== null) return
-      const { user, endSession } = useAuthStore.getState()
       const storedId = readUserId()
       if (storedId === (user?.id ?? null)) return
       if (user) await endSession()

@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { apiClient } from '../../../api/client'
 import { ACCOUNT_DELETED_KEY, useAuthStore } from '../../../stores/authStore'
 import { useLogbookStore } from '../../../stores/logbookStore'
+import { switchAccount } from '../../../stores/logbookSyncState'
 import type { LogbookEntry } from '../../../api/logbook'
 import { AccountTab } from '../../profile/AccountTab'
 import { DataSubjectRights } from '../DataSubjectRights'
@@ -24,6 +25,7 @@ vi.mock('../../GoogleSignInButton', () => ({ default: () => null }))
 const ENTRIES = 'mirubato:logbook:entries'
 const SET_ASIDE = 'mirubato:logbook:setAside:'
 const entry = { id: 'entry-1', timestamp: '2026-01-01T10:00:00.000Z' }
+const othersEntry = { ...entry, id: 'entry-of-user-2' }
 const replacePage = vi.fn()
 
 const refusal = (status: number) =>
@@ -50,7 +52,10 @@ describe.each([
     localStorage.setItem('i18nextLng', 'de')
     localStorage.setItem(ENTRIES, JSON.stringify([entry]))
     localStorage.setItem(`${SET_ASIDE}user-1`, 'own')
-    localStorage.setItem(`${SET_ASIDE}user-2`, 'of someone else')
+    localStorage.setItem(
+      `${SET_ASIDE}user-2`,
+      JSON.stringify({ entries: [othersEntry], goals: [], deletions: {} })
+    )
     useLogbookStore.setState({
       isLocalMode: false,
       entriesMap: new Map([[entry.id, entry as unknown as LogbookEntry]]),
@@ -60,6 +65,11 @@ describe.each([
       user: { id: 'user-1', email: 'one@example.com' } as never,
     })
   })
+
+  const signIn = (id: string) => {
+    localStorage.setItem('auth-token', 'token')
+    localStorage.setItem('mirubato:user', JSON.stringify({ id }))
+  }
 
   const open = () => {
     render(<MemoryRouter>{page()}</MemoryRouter>)
@@ -90,8 +100,58 @@ describe.each([
 
     // Not part of this account
     expect(localStorage.getItem('i18nextLng')).toBe('de')
-    expect(localStorage.getItem(`${SET_ASIDE}user-2`)).toBe('of someone else')
+    signIn('user-2')
+    const save = vi.fn()
+    expect(switchAccount(new Map(), new Map(), save)).toBe(true)
+    expect([...save.mock.calls[0][0].keys()]).toEqual([othersEntry.id])
+    expect(localStorage.getItem(`${SET_ASIDE}user-2`)).toBeNull()
+    expect(localStorage.getItem(`${SET_ASIDE}null`)).toBeNull()
   })
+
+  it('tells the other tabs after it has cleared the device', async () => {
+    vi.mocked(apiClient.delete).mockResolvedValue({ data: {} })
+    const setItem = vi.mocked(localStorage.setItem)
+    const store = setItem.getMockImplementation()!
+    let entriesAtSignal: string | null = 'no signal'
+    setItem.mockImplementation((key, value) => {
+      if (key === ACCOUNT_DELETED_KEY && value === 'user-1') {
+        entriesAtSignal = localStorage.getItem(ENTRIES)
+      }
+      store(key, value)
+    })
+    confirm()
+
+    await waitFor(() => expect(replacePage).toHaveBeenCalled())
+    setItem.mockImplementation(store)
+    expect(entriesAtSignal).toBeNull()
+  })
+
+  it('leaves an account alone that signs in meanwhile', async () => {
+    vi.mocked(apiClient.delete).mockImplementation(async () => {
+      signIn('user-2')
+      return { data: {} }
+    })
+    confirm()
+
+    await waitFor(() => expect(replacePage).toHaveBeenCalled())
+    expect(localStorage.getItem('auth-token')).toBe('token')
+    expect(localStorage.getItem(ENTRIES)).not.toBeNull()
+    expect(localStorage.getItem(`${SET_ASIDE}user-1`)).toBeNull()
+  })
+
+  it.each([401, 500])(
+    'does not take an answer of %i for a deleted account',
+    async status => {
+      vi.mocked(apiClient.delete).mockRejectedValue(
+        new AxiosError('Network Error')
+      )
+      vi.mocked(apiClient.get).mockRejectedValue(refusal(status))
+      confirm()
+
+      expect(await screen.findByRole('alert')).toBeInTheDocument()
+      expect(localStorage.getItem(ENTRIES)).not.toBeNull()
+    }
+  )
 
   it('asks again when another tab has switched the account', async () => {
     open()
