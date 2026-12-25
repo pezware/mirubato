@@ -230,6 +230,29 @@ const sanitize = <T>(value: T): T => {
   return JSON.parse(JSON.stringify(value, replacer)) as T
 }
 
+/** The server has a later version of a record, or it was deleted. */
+export class OutdatedCopyError extends Error {}
+
+async function push(
+  changes: {
+    practicePlans?: PracticePlan[]
+    planOccurrences?: PlanOccurrence[]
+  },
+  failure: string
+): Promise<void> {
+  const { data } = await apiClient.post<{
+    success: boolean
+    conflicts?: Array<{ entityId: string; reason: string }>
+    rejected?: Array<{ entityId: string }>
+  }>('/api/sync/push', { changes })
+
+  if (!data.success || data.conflicts?.length) {
+    const reasons = data.conflicts?.map(conflict => conflict.reason) ?? []
+    throw new Error([failure, ...reasons].join(': '))
+  }
+  if (data.rejected?.length) throw new OutdatedCopyError(failure)
+}
+
 export const planningApi = {
   getPlanningData: async () => {
     const response = await apiClient.post<{
@@ -250,99 +273,42 @@ export const planningApi = {
     }
   },
 
+  /** Rejects if the server did not store all of it. */
+  push: (plans: PracticePlan[], occurrences: PlanOccurrence[]) =>
+    push(
+      {
+        ...(plans.length > 0 && { practicePlans: plans.map(sanitize) }),
+        planOccurrences: occurrences.map(sanitize),
+      },
+      'Failed to save practice plans'
+    ),
+
   createPlan: async (plan: PracticePlan, occurrences: PlanOccurrence[]) => {
     const payloadPlan = sanitize(plan)
     const payloadOccurrences = occurrences.map(sanitize)
-
-    const response = await apiClient.post<{ success: boolean }>(
-      '/api/sync/push',
-      {
-        changes: {
-          practicePlans: [payloadPlan],
-          planOccurrences: payloadOccurrences,
-        },
-      }
+    await push(
+      { practicePlans: [payloadPlan], planOccurrences: payloadOccurrences },
+      'Failed to create practice plan'
     )
-
-    if (!response.data.success) {
-      throw new Error('Failed to create practice plan')
-    }
-
-    return {
-      plan: payloadPlan,
-      occurrences: payloadOccurrences,
-    }
+    return { plan: payloadPlan, occurrences: payloadOccurrences }
   },
 
   updatePlan: async (plan: PracticePlan, occurrences: PlanOccurrence[]) => {
     const payloadPlan = sanitize(plan)
     const payloadOccurrences = occurrences.map(sanitize)
-
-    const response = await apiClient.post<{ success: boolean }>(
-      '/api/sync/push',
-      {
-        changes: {
-          practicePlans: [payloadPlan],
-          planOccurrences: payloadOccurrences,
-        },
-      }
+    await push(
+      { practicePlans: [payloadPlan], planOccurrences: payloadOccurrences },
+      'Failed to update practice plan'
     )
-
-    if (!response.data.success) {
-      throw new Error('Failed to update practice plan')
-    }
-
-    return {
-      plan: payloadPlan,
-      occurrences: payloadOccurrences,
-    }
-  },
-
-  deletePlan: async (plan: PracticePlan, occurrences: PlanOccurrence[]) => {
-    const timestamp = new Date().toISOString()
-    const payloadPlan = sanitize({
-      ...plan,
-      deletedAt: timestamp,
-    })
-
-    const payloadOccurrences = occurrences.map(occurrence =>
-      sanitize({
-        ...occurrence,
-        deletedAt: timestamp,
-      })
-    )
-
-    const response = await apiClient.post<{ success: boolean }>(
-      '/api/sync/push',
-      {
-        changes: {
-          practicePlans: [payloadPlan],
-          planOccurrences: payloadOccurrences,
-        },
-      }
-    )
-
-    if (!response.data.success) {
-      throw new Error('Failed to delete practice plan')
-    }
+    return { plan: payloadPlan, occurrences: payloadOccurrences }
   },
 
   updateOccurrence: async (occurrence: PlanOccurrence) => {
     const payloadOccurrence = sanitize(occurrence)
-
-    const response = await apiClient.post<{ success: boolean }>(
-      '/api/sync/push',
-      {
-        changes: {
-          planOccurrences: [payloadOccurrence],
-        },
-      }
+    await push(
+      { planOccurrences: [payloadOccurrence] },
+      'Failed to update plan occurrence'
     )
-
-    if (!response.data.success) {
-      throw new Error('Failed to update plan occurrence')
-    }
-
     return payloadOccurrence
   },
 

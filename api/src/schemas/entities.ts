@@ -187,12 +187,7 @@ export const PlanCheckInSchema = z
   })
   .optional()
 
-export const PlanMetricsSchema = z
-  .record(
-    z.string(),
-    z.union([z.number(), z.string(), z.null(), z.array(z.unknown())])
-  )
-  .optional()
+export const PlanMetricsSchema = z.record(z.string(), z.unknown()).optional()
 
 export const PracticePlanScheduleSchema = z.object({
   kind: z.enum(['single', 'recurring']),

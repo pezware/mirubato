@@ -68,6 +68,8 @@ Fixed issue where repertoire deletions and dissociations made offline weren't sy
 - **Server persistence**: API writes via `/api/sync/push`; realtime broadcast via WebSocket to other devices.
 - **After sign-in and on opening the app**: `syncWithServer()` fetches the server's data first, then pushes only the entries and goals the server hasn't confirmed yet. A page change refreshes at most every 5 minutes; otherwise it only pushes what is waiting.
 - **What still has to be pushed**: `frontendv2/src/stores/logbookSyncState.ts` remembers the `updatedAt` the server confirmed per entry, plus the deletions that are waiting. Both belong to one account; another account's data is set aside at sign-in. Every push checks this, not only the one at sign-in.
+- **Practice plans**: `frontendv2/src/stores/unsentChanges.ts` keeps each change per account until the server has confirmed it. Records carry `user_id`; one without it was made signed out and goes to the next account that signs in.
+- **No connection at the start**: only an answer that refuses the sign-in (401, 403, 404) signs a person out. After any other failure the app goes on with the stored user, and syncs when the connection is back.
 - **Several tabs**: localStorage is the source of truth. Each change starts from the stored logbook, and a tab shows what another one stored (`storage` event).
 - **Realtime catch-up**: every WebSocket connection sends SYNC_REQUEST with `lastSeq`. `lastSeq` moves on only after a finished catch-up, not after single live events.
 - **Conflict handling**: last-write-wins by `updatedAt`, decided on the server by `decideSync` in `@mirubato/utils`. The app adopts the server's copy when its own was refused.

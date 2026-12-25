@@ -8,6 +8,7 @@ import {
   readUserId,
   removeSetAside,
 } from './logbookSyncState'
+import { isUnsentOfOther, removeUnsentOf } from './unsentChanges'
 import { userApi } from '../api/user'
 
 // Type for repertoire store to avoid circular imports
@@ -16,219 +17,41 @@ interface RepertoireStoreType {
   goals: Map<string, unknown>
   scoreMetadataCache: Map<string, unknown>
   syncLocalData: () => Promise<void>
-  cleanupDuplicates?: () => Promise<void>
 }
 
-// Safe dynamic import helper to avoid circular dependency issues
-const getRepertoireStore = async (): Promise<RepertoireStoreType | null> => {
-  try {
-    const storeModule = await Promise.race([
-      import('./repertoireStore'),
-      new Promise((_, reject) =>
-        setTimeout(
-          () => reject(new Error('Repertoire store import timeout')),
-          3000
-        )
-      ),
-    ])
-
-    const repertoireStore = (
-      storeModule as {
-        useRepertoireStore?: { getState: () => RepertoireStoreType }
-      }
-    ).useRepertoireStore?.getState()
-
-    if (!repertoireStore) {
-      console.warn('Repertoire store not initialized after import')
-      return null
-    }
-    return repertoireStore
-  } catch (error) {
-    console.warn('Failed to import repertoire store:', error)
-    return null
-  }
+// Loaded on demand, because it imports this file
+const getRepertoireStore = async (): Promise<RepertoireStoreType> => {
+  const { useRepertoireStore } = await import('./repertoireStore')
+  return useRepertoireStore.getState()
 }
 
-// Helper function to backup all user data before auth transitions
-const backupUserDataBeforeAuth = async (): Promise<boolean> => {
-  let backupSuccess = true
-
-  try {
-    // Backup logbook data
-    const logbookStore = useLogbookStore.getState()
-    if (logbookStore) {
-      const { entriesMap, goalsMap, scoreMetadata } = logbookStore
-
-      if (entriesMap && entriesMap.size > 0) {
-        const entries = Array.from(entriesMap.values())
-        localStorage.setItem(
-          'mirubato:logbook:entries:backup',
-          JSON.stringify(entries)
-        )
-        localStorage.setItem(
-          'mirubato:logbook:entries',
-          JSON.stringify(entries)
-        )
-      }
-
-      if (goalsMap && goalsMap.size > 0) {
-        const goals = Array.from(goalsMap.values())
-        localStorage.setItem(
-          'mirubato:logbook:goals:backup',
-          JSON.stringify(goals)
-        )
-        localStorage.setItem('mirubato:logbook:goals', JSON.stringify(goals))
-      }
-
-      if (scoreMetadata && Object.keys(scoreMetadata).length > 0) {
-        localStorage.setItem(
-          'mirubato:logbook:scoreMetadata:backup',
-          JSON.stringify(scoreMetadata)
-        )
-        localStorage.setItem(
-          'mirubato:logbook:scoreMetadata',
-          JSON.stringify(scoreMetadata)
-        )
-      }
-    }
-
-    // Backup repertoire data
+/**
+ * Exchanges what is here with the account that has signed in. A step that
+ * fails holds up no other: its data stays here and is sent the next time.
+ */
+async function syncWithAccount(): Promise<void> {
+  const attempt = async (what: string, step: () => Promise<unknown>) => {
     try {
-      const repertoireStore = await getRepertoireStore()
-
-      if (repertoireStore) {
-        const {
-          repertoire,
-          goals: repertoireGoals,
-          scoreMetadataCache,
-        } = repertoireStore
-
-        if (repertoire && repertoire.size > 0) {
-          const repertoireItems = Array.from(repertoire.values())
-          localStorage.setItem(
-            'mirubato:repertoire:items:backup',
-            JSON.stringify(repertoireItems)
-          )
-          localStorage.setItem(
-            'mirubato:repertoire:items',
-            JSON.stringify(repertoireItems)
-          )
-        }
-
-        if (repertoireGoals && repertoireGoals.size > 0) {
-          const repertoireGoalsArray = Array.from(repertoireGoals.values())
-          localStorage.setItem(
-            'mirubato:repertoire:goals:backup',
-            JSON.stringify(repertoireGoalsArray)
-          )
-          localStorage.setItem(
-            'mirubato:repertoire:goals',
-            JSON.stringify(repertoireGoalsArray)
-          )
-        }
-
-        if (scoreMetadataCache && scoreMetadataCache.size > 0) {
-          const scoreMetadataArray = Array.from(scoreMetadataCache.values())
-          localStorage.setItem(
-            'mirubato:repertoire:scoreMetadata:backup',
-            JSON.stringify(scoreMetadataArray)
-          )
-          localStorage.setItem(
-            'mirubato:repertoire:scoreMetadata',
-            JSON.stringify(scoreMetadataArray)
-          )
-        }
-      }
+      await step()
     } catch (error) {
-      console.warn('Could not backup repertoire data:', error)
-      backupSuccess = false
+      console.warn(`Could not sync ${what}:`, error)
     }
-
-    console.log(
-      'User data backup completed',
-      backupSuccess ? 'successfully' : 'with warnings'
-    )
-    return backupSuccess
-  } catch (error) {
-    console.error('Failed to backup user data before auth:', error)
-    return false
   }
-}
+  const logbookStore = useLogbookStore.getState()
+  const planningStore = usePlanningStore.getState()
+  logbookStore.setLocalMode(false)
+  planningStore.setLocalMode(false)
 
-// Helper function to restore data from backup if auth fails
-const restoreUserDataFromBackup = (): boolean => {
-  try {
-    // Restore logbook data
-    const logbookEntriesBackup = localStorage.getItem(
-      'mirubato:logbook:entries:backup'
-    )
-    if (logbookEntriesBackup) {
-      localStorage.setItem('mirubato:logbook:entries', logbookEntriesBackup)
-    }
-
-    const logbookGoalsBackup = localStorage.getItem(
-      'mirubato:logbook:goals:backup'
-    )
-    if (logbookGoalsBackup) {
-      localStorage.setItem('mirubato:logbook:goals', logbookGoalsBackup)
-    }
-
-    const logbookMetadataBackup = localStorage.getItem(
-      'mirubato:logbook:scoreMetadata:backup'
-    )
-    if (logbookMetadataBackup) {
-      localStorage.setItem(
-        'mirubato:logbook:scoreMetadata',
-        logbookMetadataBackup
-      )
-    }
-
-    // Restore repertoire data
-    const repertoireItemsBackup = localStorage.getItem(
-      'mirubato:repertoire:items:backup'
-    )
-    if (repertoireItemsBackup) {
-      localStorage.setItem('mirubato:repertoire:items', repertoireItemsBackup)
-    }
-
-    const repertoireGoalsBackup = localStorage.getItem(
-      'mirubato:repertoire:goals:backup'
-    )
-    if (repertoireGoalsBackup) {
-      localStorage.setItem('mirubato:repertoire:goals', repertoireGoalsBackup)
-    }
-
-    const repertoireMetadataBackup = localStorage.getItem(
-      'mirubato:repertoire:scoreMetadata:backup'
-    )
-    if (repertoireMetadataBackup) {
-      localStorage.setItem(
-        'mirubato:repertoire:scoreMetadata',
-        repertoireMetadataBackup
-      )
-    }
-
-    console.log('User data restored from backup successfully')
-    return true
-  } catch (error) {
-    console.error('Failed to restore user data from backup:', error)
-    return false
-  }
-}
-
-// Helper function to clear backups after successful auth
-const clearDataBackups = (): void => {
-  try {
-    localStorage.removeItem('mirubato:logbook:entries:backup')
-    localStorage.removeItem('mirubato:logbook:goals:backup')
-    localStorage.removeItem('mirubato:logbook:scoreMetadata:backup')
-    localStorage.removeItem('mirubato:repertoire:items:backup')
-    localStorage.removeItem('mirubato:repertoire:goals:backup')
-    localStorage.removeItem('mirubato:repertoire:scoreMetadata:backup')
-    console.log('Data backups cleared after successful auth')
-  } catch (error) {
-    console.warn('Failed to clear data backups:', error)
-  }
+  // The logbook goes before the live connection, which continues from there
+  await attempt('the logbook', logbookStore.syncWithServer)
+  await attempt('the plans', planningStore.pushLocalPlans)
+  await attempt('live changes', logbookStore.initializeWebSocketSync)
+  await Promise.all([
+    attempt('the pieces', async () =>
+      (await getRepertoireStore()).syncLocalData()
+    ),
+    useAuthStore.getState().syncUserPreferences(),
+  ])
 }
 
 /**
@@ -245,6 +68,18 @@ async function isAccountGone(): Promise<boolean> {
     return false
   } catch (error) {
     return isAxiosError(error) && error.response?.status === 404
+  }
+}
+
+/** Whether the server no longer accepts the sign-in, or the account is gone. */
+const isRefusal = (error: unknown) =>
+  isAxiosError(error) && [401, 403, 404].includes(error.response?.status ?? 0)
+
+const readStoredUser = (): User | null => {
+  try {
+    return JSON.parse(localStorage.getItem('mirubato:user') ?? 'null')
+  } catch {
+    return null
   }
 }
 
@@ -299,10 +134,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   verifyMagicLink: async (token: string) => {
     set({ isLoading: true, error: null })
 
-    // Backup user data before authentication
-    console.log('Backing up user data before magic link verification...')
-    await backupUserDataBeforeAuth()
-
     try {
       const response = await authApi.verifyMagicLink(token)
       set({
@@ -315,97 +146,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       localStorage.removeItem('mirubato:lastSyncTime')
       localStorage.removeItem('mirubato:lastSeq')
 
-      // Set to online mode and trigger sync after successful authentication
-      try {
-        // Defensive store access
-        const logbookStore = useLogbookStore.getState()
-        if (!logbookStore) {
-          throw new Error('Logbook store not initialized')
-        }
-
-        const { setLocalMode } = logbookStore
-        if (!setLocalMode) {
-          throw new Error('Logbook store setLocalMode method not available')
-        }
-
-        // Get repertoire store using deferred import (non-blocking)
-        let repertoireStore: RepertoireStoreType | null = null
-        try {
-          repertoireStore = await getRepertoireStore()
-        } catch (error) {
-          console.warn(
-            'Failed to get repertoire store during magic link verification:',
-            error
-          )
-          // Continue without repertoire sync - auth is still successful
-        }
-
-        if (!repertoireStore) {
-          console.warn(
-            'Repertoire store not available during magic link verification'
-          )
-        }
-
-        setLocalMode(false) // Switch to online mode when authenticated
-
-        // Also switch planning store to online mode
-        const planningStore = usePlanningStore.getState()
-        if (planningStore?.setLocalMode) {
-          planningStore.setLocalMode(false)
-        }
-
-        // Sync the logbook before the live connection starts
-        // This ensures local-first data is preserved
-        if (logbookStore.syncWithServer) {
-          try {
-            const pushResult = await logbookStore.syncWithServer()
-            console.log(
-              `📤 Synced the logbook: ${pushResult.pushed} changes sent (${pushResult.failed} failed)`
-            )
-          } catch (error) {
-            console.warn('Failed to sync the logbook:', error)
-            // Continue - this shouldn't block authentication
-          }
-        }
-
-        // Initialize WebSocket sync for authenticated users
-        // WebSocket will handle logbook sync via SYNC_REQUEST on connection
-        await logbookStore.initializeWebSocketSync()
-
-        // Sync other data stores (repertoire and preferences)
-        const syncOperations = []
-
-        if (repertoireStore?.syncLocalData) {
-          syncOperations.push(
-            repertoireStore.syncLocalData().catch((error: unknown) => {
-              console.warn('Initial repertoire sync failed:', error)
-              // Don't throw - continue with other operations
-            })
-          )
-        }
-
-        const authStore = useAuthStore.getState()
-        if (authStore?.syncUserPreferences) {
-          syncOperations.push(
-            authStore.syncUserPreferences().catch((error: unknown) => {
-              console.warn('Initial preferences sync failed:', error)
-              // Don't throw - continue with other operations
-            })
-          )
-        }
-
-        // Execute all sync operations
-        await Promise.allSettled(syncOperations)
-
-        // Clear backups after successful auth and sync
-        clearDataBackups()
-      } catch (syncError) {
-        console.error(
-          'Store sync error after magic link verification:',
-          syncError
-        )
-        // Continue - login was successful even if sync failed
-      }
+      await syncWithAccount()
     } catch (error: unknown) {
       const err = error as Error & { response?: { data?: { error?: string } } }
       set({
@@ -413,22 +154,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isLoading: false,
       })
 
-      // Restore data from backup if auth failed
-      console.log(
-        'Restoring user data from backup after magic link verification failure...'
-      )
-      restoreUserDataFromBackup()
-
       throw error
     }
   },
 
   googleLogin: async (credential: string) => {
     set({ isLoading: true, error: null })
-
-    // Backup user data before authentication
-    console.log('Backing up user data before Google login...')
-    await backupUserDataBeforeAuth()
 
     try {
       const response = await authApi.googleLogin(credential)
@@ -442,91 +173,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       localStorage.removeItem('mirubato:lastSyncTime')
       localStorage.removeItem('mirubato:lastSeq')
 
-      // Switch to online mode immediately (synchronous, non-blocking)
-      try {
-        const logbookStore = useLogbookStore.getState()
-        if (logbookStore?.setLocalMode) {
-          logbookStore.setLocalMode(false)
-        }
-        const planningStore = usePlanningStore.getState()
-        if (planningStore?.setLocalMode) {
-          planningStore.setLocalMode(false)
-        }
-      } catch (modeError) {
-        console.warn('Failed to switch to online mode:', modeError)
-      }
-
-      // Run sync operations in the background without blocking the UI.
-      // This allows the login modal to close immediately while data syncs.
-      void (async () => {
-        try {
-          const logbookStore = useLogbookStore.getState()
-          if (!logbookStore) return
-
-          let repertoireStore: RepertoireStoreType | null = null
-          try {
-            repertoireStore = await getRepertoireStore()
-          } catch (error) {
-            console.warn(
-              'Failed to get repertoire store during Google login:',
-              error
-            )
-          }
-
-          // Sync the logbook before the live connection starts
-          if (logbookStore.syncWithServer) {
-            try {
-              const pushResult = await logbookStore.syncWithServer()
-              console.log(
-                `📤 Synced the logbook: ${pushResult.pushed} changes sent (${pushResult.failed} failed)`
-              )
-            } catch (error) {
-              console.warn('Failed to sync the logbook:', error)
-            }
-          }
-
-          // Initialize WebSocket sync for authenticated users
-          await logbookStore.initializeWebSocketSync()
-
-          // Sync other data stores (repertoire and preferences)
-          const syncOperations = []
-
-          if (repertoireStore) {
-            if (repertoireStore.cleanupDuplicates) {
-              syncOperations.push(
-                repertoireStore.cleanupDuplicates().catch((error: unknown) => {
-                  console.warn('Repertoire cleanup failed during login:', error)
-                })
-              )
-            }
-
-            if (repertoireStore.syncLocalData) {
-              syncOperations.push(
-                repertoireStore.syncLocalData().catch((error: unknown) => {
-                  console.warn('Repertoire sync failed during login:', error)
-                })
-              )
-            }
-          }
-
-          const authStore = useAuthStore.getState()
-          if (authStore?.syncUserPreferences) {
-            syncOperations.push(
-              authStore.syncUserPreferences().catch((error: unknown) => {
-                console.warn(
-                  'User preferences sync failed during login:',
-                  error
-                )
-              })
-            )
-          }
-
-          await Promise.allSettled(syncOperations)
-          clearDataBackups()
-        } catch (syncError) {
-          console.error('Background sync error after Google login:', syncError)
-        }
-      })()
+      // In the background, so that the dialog can close
+      void syncWithAccount()
     } catch (error: unknown) {
       let errorMessage = 'Google login failed'
       const err = error as Error & {
@@ -552,12 +200,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         error: errorMessage,
         isLoading: false,
       })
-
-      // Restore data from backup if auth failed
-      console.log(
-        'Restoring user data from backup after Google login failure...'
-      )
-      restoreUserDataFromBackup()
 
       throw error
     }
@@ -723,6 +365,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // Another tab has signed in to another account meanwhile, which has set
       // the records of this one aside
       removeSetAside(userId)
+      removeUnsentOf(userId)
       sessionStorage.setItem(ACCOUNT_DELETED_KEY, 'true')
       return
     }
@@ -733,7 +376,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     )
     for (const key of keys) {
       if (!key || key === 'i18nextLng') continue
-      if (!isSetAsideForOther(key, userId)) localStorage.removeItem(key)
+      if (isSetAsideForOther(key, userId) || isUnsentOfOther(key, userId)) {
+        continue
+      }
+      localStorage.removeItem(key)
     }
     // The other tabs still hold the data in memory and could save it again
     localStorage.setItem(ACCOUNT_DELETED_KEY, userId)
@@ -779,126 +425,23 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           refreshPromise: null,
         })
 
-        // Set to online mode when authenticated
-        try {
-          // Defensive store access
-          const logbookStore = useLogbookStore.getState()
-          if (!logbookStore) {
-            throw new Error('Logbook store not initialized')
-          }
+        await syncWithAccount()
+      } catch (error) {
+        const isSignedIn = localStorage.getItem('auth-token') !== null
+        if (isSignedIn && isOutdated()) return startAgain()
 
-          const { setLocalMode } = logbookStore
-          if (!setLocalMode) {
-            throw new Error('Logbook store setLocalMode method not available')
-          }
-
-          // Get repertoire store using deferred import
-          const repertoireStore = await getRepertoireStore()
-          if (!repertoireStore) {
-            console.warn('Repertoire store not available during refresh auth')
-          }
-
-          setLocalMode(false)
-
-          // Also switch planning store to online mode
-          const planningStore = usePlanningStore.getState()
-          if (planningStore?.setLocalMode) {
-            planningStore.setLocalMode(false)
-          }
-
-          // Sync the logbook before the live connection starts
-          // This ensures local-first data is preserved
-          if (logbookStore.syncWithServer) {
-            try {
-              const pushResult = await logbookStore.syncWithServer()
-              console.log(
-                `📤 Synced the logbook: ${pushResult.pushed} changes sent (${pushResult.failed} failed)`
-              )
-            } catch (error) {
-              console.warn('Failed to sync the logbook:', error)
-              // Continue - this shouldn't block authentication
-            }
-          }
-
-          // Initialize WebSocket sync for authenticated users
-          // WebSocket will handle logbook sync via SYNC_REQUEST on connection
-          await logbookStore.initializeWebSocketSync()
-
-          // Sync other data stores (repertoire and preferences)
-          const syncOperations = []
-
-          if (repertoireStore?.syncLocalData) {
-            syncOperations.push(
-              repertoireStore.syncLocalData().catch((error: unknown) => {
-                console.warn('Background repertoire sync failed:', error)
-                // Don't throw - continue with other operations
-              })
-            )
-          }
-
-          const authStore = useAuthStore.getState()
-          if (authStore?.syncUserPreferences) {
-            syncOperations.push(
-              authStore.syncUserPreferences().catch((error: unknown) => {
-                console.warn('Background preferences sync failed:', error)
-                // Don't throw - continue with other operations
-              })
-            )
-          }
-
-          // Execute remaining sync operations
-          if (syncOperations.length > 0) {
-            await Promise.allSettled(syncOperations)
-          }
-
-          // Clear any existing backups after successful auth refresh and sync
-          clearDataBackups()
-        } catch (syncError) {
-          console.error('Store sync error after refresh auth:', syncError)
-          // Continue - auth refresh was successful even if sync failed
+        set({ isLoading: false, refreshPromise: null })
+        if (isSignedIn && !isRefusal(error)) {
+          // No connection, or the server has a problem. That says nothing about
+          // the account, so go on with what is stored here.
+          const user = get().user ?? readStoredUser()
+          set({ user, isAuthenticated: user !== null, isAuthInitialized: true })
+          return
         }
-      } catch {
-        if (localStorage.getItem('auth-token') && isOutdated()) {
-          return startAgain()
-        }
-        // Token is invalid, clear auth state
         localStorage.removeItem('auth-token')
         localStorage.removeItem('refresh-token')
         localStorage.removeItem('mirubato:user')
-        set({
-          user: null,
-          isAuthenticated: false,
-          isLoading: false,
-          isAuthInitialized: true,
-          refreshPromise: null,
-        })
-
-        // Set back to local mode when auth fails
-        try {
-          const logbookStore = useLogbookStore.getState()
-          if (!logbookStore) {
-            console.warn('Logbook store not available when auth fails')
-          } else {
-            const { setLocalMode, disableRealtimeSync } = logbookStore
-            if (setLocalMode) {
-              setLocalMode(true)
-            } else {
-              console.warn('setLocalMode method not available when auth fails')
-            }
-            // Disconnect WebSocket on auth failure
-            if (disableRealtimeSync) {
-              disableRealtimeSync()
-            }
-          }
-
-          // Also switch planning store to local mode
-          const planningStore = usePlanningStore.getState()
-          if (planningStore?.setLocalMode) {
-            planningStore.setLocalMode(true)
-          }
-        } catch (error) {
-          console.warn('Could not set local mode when auth fails:', error)
-        }
+        await get().endSession()
       }
     })()
 

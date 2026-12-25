@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { nanoid } from 'nanoid'
 import {
+  OutdatedCopyError,
   planningApi,
   type PracticePlan,
   type PlanOccurrence,
@@ -14,6 +15,10 @@ import {
   type TemplateVisibility,
 } from '../api/planning'
 import type { SyncEvent, WebSocketSync } from '../services/webSocketSync'
+import { nextEditTime } from '@mirubato/utils'
+import { isAxiosError } from 'axios'
+import { readSynced, readUserId } from './logbookSyncState'
+import { unsentChanges } from './unsentChanges'
 
 export const RECURRENCE_WEEKDAYS = [
   'MO',
@@ -541,6 +546,8 @@ interface PlanningState {
   }
   setLocalMode: (isLocal: boolean) => void
   loadPlanningData: () => Promise<void>
+  /** Sends what the server does not have yet, such as plans made signed out. */
+  pushLocalPlans: () => Promise<void>
   createPlan: (draft: CreatePlanDraft) => Promise<{
     plan: PracticePlan
     occurrence: PlanOccurrence
@@ -1089,6 +1096,150 @@ const buildTemplatePreviewMetadata = (
   return Object.keys(preview).length > 0 ? preview : undefined
 }
 
+const unsentPlans = unsentChanges<PracticePlan>('plans')
+const unsentOccurrences = unsentChanges<PlanOccurrence>('occurrences')
+
+/** Whose record it is. Those made while signed out belong to nobody yet. */
+const ownerOf = (record: { user_id?: string }) => record.user_id ?? readUserId()
+
+type SendResult = 'sent' | 'invalid' | 'refused' | 'unreachable'
+
+/** Sends changes that are noted as unsent. */
+const sendNoted = async (
+  userId: string | null,
+  plans: PracticePlan[],
+  occurrences: PlanOccurrence[],
+  send: () => Promise<unknown>
+): Promise<SendResult> => {
+  const isOnline =
+    !usePlanningStore.getState().isLocalMode &&
+    localStorage.getItem('auth-token') !== null
+  if (!isOnline || userId !== readUserId()) return 'unreachable'
+
+  try {
+    await send()
+  } catch (error) {
+    if (!(error instanceof OutdatedCopyError)) {
+      console.warn('[Planning] Could not send a change yet:', error)
+      if (!isAxiosError(error)) return 'refused'
+      const status = error.response?.status ?? 500
+      if (status >= 500) return 'unreachable'
+      return status === 400 ? 'invalid' : 'refused'
+    }
+    // Another device was later, so its version has to be fetched
+    usePlanningStore.setState({ hasLoaded: false })
+  }
+  unsentPlans.remove(userId, plans)
+  unsentOccurrences.remove(userId, occurrences)
+  return 'sent'
+}
+
+/** Sends everything that an account has noted as unsent. */
+const sendAllNoted = async (userId: string): Promise<void> => {
+  const send = (plans: PracticePlan[], occurrences: PlanOccurrence[]) =>
+    sendNoted(userId, plans, occurrences, () =>
+      planningApi.push(plans, occurrences)
+    )
+
+  // One plan at a time, so that one the server refuses holds up no other
+  const planIds = new Set([
+    ...unsentPlans.list(userId).map(plan => plan.id),
+    ...unsentOccurrences.list(userId).map(occurrence => occurrence.planId),
+  ])
+  for (const planId of planIds) {
+    // Read now, as they can change while another plan is being sent
+    const plans = unsentPlans.list(userId).filter(({ id }) => id === planId)
+    const occurrences = unsentOccurrences
+      .list(userId)
+      .filter(occurrence => occurrence.planId === planId)
+    if (plans.length + occurrences.length === 0) continue
+
+    const result = await send(plans, occurrences)
+    if (result === 'unreachable') return
+    if (result !== 'invalid' || plans.length + occurrences.length === 1) {
+      continue
+    }
+    // One of the records is invalid, and the others can still arrive
+    for (const plan of plans) await send([plan], [])
+    for (const occurrence of occurrences) await send([], [occurrence])
+  }
+}
+
+let sending: { userId: string; promise: Promise<void> } | null = null
+
+/** Whose plans are in the store. */
+let shownFor: string | null = null
+
+/**
+ * Notes changes for the server and sends them, if there is a connection. What
+ * does not arrive is sent again by `pushLocalPlans`.
+ */
+const sendToServer = async (
+  plans: PracticePlan[],
+  occurrences: PlanOccurrence[],
+  send: () => Promise<unknown>
+) => {
+  const userId = ownerOf(plans[0] ?? occurrences[0])
+  unsentPlans.add(userId, plans)
+  unsentOccurrences.add(userId, occurrences)
+  await sendNoted(userId, plans, occurrences, send)
+}
+
+/**
+ * The stored records of the account that signs in. Those made while signed out
+ * become its own. An earlier version of the app named no owner and noted
+ * nothing as unsent: such records belong to the account that was here before.
+ */
+const takeForAccount = <
+  T extends { id: string; user_id?: string; deletedAt?: string | null },
+>(
+  stored: T[],
+  unsent: ReturnType<typeof unsentChanges<T>>,
+  userId: string
+): Map<string, T> => {
+  const waiting = unsent.list(null)
+  unsent.add(
+    userId,
+    waiting.map(record => ({ ...record, user_id: userId }))
+  )
+  unsent.remove(null, waiting)
+
+  const records = new Map(stored.map(record => [record.id, record]))
+  // Another tab may have stored an older copy since
+  for (const record of unsent.list(userId)) records.set(record.id, record)
+
+  const previousId = readSynced().userId ?? userId
+  const noted = new Set(unsent.list(previousId).map(({ id }) => id))
+  const own = new Map<string, T>()
+  for (const record of records.values()) {
+    const owned = { ...record, user_id: record.user_id ?? previousId }
+    if (!record.user_id && !noted.has(record.id)) {
+      unsent.add(previousId, [owned])
+    }
+    if (owned.user_id === userId && !owned.deletedAt) own.set(owned.id, owned)
+  }
+  return own
+}
+
+/** The server's records, with what has changed here and is not there yet. */
+const mergeWithServer = <T extends { id: string; deletedAt?: string | null }>(
+  fromServer: T[],
+  before: Map<string, T>,
+  now: Map<string, T>,
+  unsent: T[]
+): Map<string, T> => {
+  const merged = new Map(fromServer.map(record => [record.id, record]))
+  for (const [id, record] of now) {
+    if (before.get(id) !== record) merged.set(id, record)
+  }
+  for (const id of before.keys()) if (!now.has(id)) merged.delete(id)
+  for (const record of unsent) {
+    if (record.deletedAt) merged.delete(record.id)
+    else merged.set(record.id, record)
+  }
+  return merged
+}
+
 export const usePlanningStore = create<PlanningState>((set, get) => ({
   plansMap: new Map(),
   occurrencesMap: new Map(),
@@ -1104,7 +1255,28 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
 
   setLocalMode: (isLocal: boolean) => {
     console.log(`[Planning] ${isLocal ? 'Entering' : 'Exiting'} local mode`)
-    set({ isLocalMode: isLocal })
+    // What was loaded without the server is not all there is
+    const userId = readUserId()
+    const isStarting = !isLocal && (get().isLocalMode || shownFor !== userId)
+    set({ isLocalMode: isLocal, ...(isStarting && { hasLoaded: false }) })
+
+    if (!isStarting || !userId) return
+    shownFor = userId
+    const plansMap = takeForAccount(
+      readFromStorage<PracticePlan>(PLANS_STORAGE_KEY),
+      unsentPlans,
+      userId
+    )
+    const occurrencesMap = takeForAccount(
+      readFromStorage<PlanOccurrence>(OCCURRENCES_STORAGE_KEY),
+      unsentOccurrences,
+      userId
+    )
+    const plans = toSortedPlans(plansMap)
+    const occurrences = toSortedOccurrences(occurrencesMap)
+    writeToStorage(PLANS_STORAGE_KEY, plans)
+    writeToStorage(OCCURRENCES_STORAGE_KEY, occurrences)
+    set({ plansMap, occurrencesMap, plans, occurrences })
   },
 
   loadPlanningData: async () => {
@@ -1141,16 +1313,34 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
 
     set({ isLoading: true, error: null })
 
+    const userId = readUserId()
     try {
-      const { plans, occurrences } = await planningApi.getPlanningData()
+      await get().pushLocalPlans()
+      const before = get()
+      const pulled = await planningApi.getPlanningData()
+      if (readUserId() !== userId) {
+        // Another account signed in meanwhile, so load again
+        set({ isLoading: false })
+        return
+      }
 
-      const plansMap = new Map(plans.map(plan => [plan.id, plan]))
-      const occurrencesMap = new Map(
-        occurrences.map(occurrence => [occurrence.id, occurrence])
+      const owner = userId ? { user_id: userId } : {}
+      const now = get()
+      const plansMap = mergeWithServer(
+        pulled.plans.map(plan => ({ ...plan, ...owner })),
+        before.plansMap,
+        now.plansMap,
+        unsentPlans.list(userId)
+      )
+      const occurrencesMap = mergeWithServer(
+        pulled.occurrences.map(occurrence => ({ ...occurrence, ...owner })),
+        before.occurrencesMap,
+        now.occurrencesMap,
+        unsentOccurrences.list(userId)
       )
 
-      writeToStorage(PLANS_STORAGE_KEY, plans)
-      writeToStorage(OCCURRENCES_STORAGE_KEY, occurrences)
+      writeToStorage(PLANS_STORAGE_KEY, [...plansMap.values()])
+      writeToStorage(OCCURRENCES_STORAGE_KEY, [...occurrencesMap.values()])
 
       set({
         plansMap,
@@ -1161,6 +1351,10 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
         hasLoaded: true,
       })
     } catch (error) {
+      if (readUserId() !== userId) {
+        set({ isLoading: false })
+        return
+      }
       const message =
         error instanceof Error ? error.message : 'Failed to load practice plans'
       set({
@@ -1169,6 +1363,19 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
         hasLoaded: true,
       })
     }
+  },
+
+  pushLocalPlans: async () => {
+    const userId = readUserId()
+    if (!userId || get().isLocalMode) return
+
+    if (sending?.userId !== userId) {
+      const promise = sendAllNoted(userId).finally(() => {
+        if (sending?.promise === promise) sending = null
+      })
+      sending = { userId, promise }
+    }
+    await sending.promise
   },
 
   createPlan: async draft => {
@@ -1397,9 +1604,11 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
       })
     }
 
-    const sanitizedPlan = sanitizeForStorage(plan)
+    // Leaves out the owner while signed out
+    const user_id = readUserId() ?? undefined
+    const sanitizedPlan = sanitizeForStorage({ ...plan, user_id })
     const sanitizedOccurrences = occurrencesToPersist.map(occ =>
-      sanitizeForStorage(occ)
+      sanitizeForStorage({ ...occ, user_id })
     )
 
     // ALWAYS create locally first (offline-first pattern)
@@ -1428,19 +1637,9 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
       error: null,
     })
 
-    // ONLY sync to server if not in local mode and auth token exists
-    if (!get().isLocalMode && localStorage.getItem('auth-token')) {
-      try {
-        await planningApi.createPlan(sanitizedPlan, sanitizedOccurrences)
-        console.log('[Planning] Plan synced to server:', sanitizedPlan.id)
-      } catch (syncError) {
-        console.warn(
-          '[Planning] Failed to sync plan to server, keeping local copy:',
-          syncError
-        )
-        // Plan is already saved locally, so don't throw
-      }
-    }
+    await sendToServer([sanitizedPlan], sanitizedOccurrences, () =>
+      planningApi.createPlan(sanitizedPlan, sanitizedOccurrences)
+    )
 
     return {
       plan: sanitizedPlan,
@@ -1482,8 +1681,6 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
     if (!existingPlan || !existingOccurrence) {
       throw new Error('Plan not found')
     }
-
-    const nowIso = new Date().toISOString()
 
     const scheduledStart = combineDateAndTime(
       draft.schedule.startDate,
@@ -1635,7 +1832,7 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
           ...scheduleMetadata,
         },
       },
-      updatedAt: nowIso,
+      updatedAt: nextEditTime({ ...existingPlan }),
     }
 
     let recurrenceKey: string | undefined
@@ -1651,7 +1848,7 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
       recurrenceKey,
       segments: preparedSegments,
       reflectionPrompts,
-      updatedAt: nowIso,
+      updatedAt: nextEditTime({ ...existingOccurrence }),
     }
 
     const sanitizedPlan = sanitizeForStorage(updatedPlan)
@@ -1680,22 +1877,9 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
       error: null,
     })
 
-    // ONLY sync to server if not in local mode and auth token exists
-    if (!get().isLocalMode && localStorage.getItem('auth-token')) {
-      try {
-        await planningApi.updatePlan(sanitizedPlan, [sanitizedOccurrence])
-        console.log(
-          '[Planning] Plan update synced to server:',
-          sanitizedPlan.id
-        )
-      } catch (syncError) {
-        console.warn(
-          '[Planning] Failed to sync plan update to server, keeping local copy:',
-          syncError
-        )
-        // Plan is already saved locally, so don't throw
-      }
-    }
+    await sendToServer([sanitizedPlan], [sanitizedOccurrence], () =>
+      planningApi.updatePlan(sanitizedPlan, [sanitizedOccurrence])
+    )
 
     return {
       plan: sanitizedPlan,
@@ -1760,19 +1944,15 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
       occurrences: nextOccurrencesList,
     })
 
-    // ONLY sync to server if not in local mode and auth token exists
-    if (!get().isLocalMode && localStorage.getItem('auth-token')) {
-      try {
-        await planningApi.deletePlan(existingPlan, relatedOccurrences)
-        console.log('[Planning] Plan deletion synced to server:', planId)
-      } catch (syncError) {
-        console.warn(
-          '[Planning] Failed to sync plan deletion to server, local copy already deleted:',
-          syncError
-        )
-        // Plan is already deleted locally, so don't throw
-      }
-    }
+    const deletedAt = nextEditTime({ ...existingPlan })
+    const deletedPlan = { ...existingPlan, deletedAt }
+    const deletedOccurrences = relatedOccurrences.map(occurrence => ({
+      ...occurrence,
+      deletedAt,
+    }))
+    await sendToServer([deletedPlan], deletedOccurrences, () =>
+      planningApi.push([deletedPlan], deletedOccurrences)
+    )
   },
 
   getOccurrencePrefillData: occurrenceId => {
@@ -1909,7 +2089,7 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
         ...occurrence.metrics,
         ...input.metrics,
       },
-      updatedAt: nowIso,
+      updatedAt: nextEditTime({ ...occurrence }),
     }
 
     const sanitizedOccurrence = sanitizeForStorage(updatedOccurrence)
@@ -1941,22 +2121,9 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
       occurrences: nextOccurrencesList,
     })
 
-    // ONLY sync to server if not in local mode and auth token exists
-    if (!get().isLocalMode && localStorage.getItem('auth-token')) {
-      try {
-        await planningApi.updateOccurrence(sanitizedOccurrence)
-        console.log(
-          '[Planning] Occurrence completion synced to server:',
-          occurrenceId
-        )
-      } catch (syncError) {
-        console.warn(
-          '[Planning] Failed to sync occurrence completion to server, keeping local copy:',
-          syncError
-        )
-        // Occurrence is already updated locally, so don't throw
-      }
-    }
+    await sendToServer([], [sanitizedOccurrence], () =>
+      planningApi.updateOccurrence(sanitizedOccurrence)
+    )
   },
 
   uncheckInOccurrence: async (occurrenceId, options = {}) => {
@@ -2003,7 +2170,7 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
         ...occurrence.metrics,
         previousCheckIn,
       },
-      updatedAt: nowIso,
+      updatedAt: nextEditTime({ ...occurrence }),
     }
 
     const sanitizedOccurrence = sanitizeForStorage(updatedOccurrence)
@@ -2035,22 +2202,9 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
       occurrences: nextOccurrencesList,
     })
 
-    // ONLY sync to server if not in local mode and auth token exists
-    if (!get().isLocalMode && localStorage.getItem('auth-token')) {
-      try {
-        await planningApi.updateOccurrence(sanitizedOccurrence)
-        console.log(
-          '[Planning] Occurrence un-check-in synced to server:',
-          occurrenceId
-        )
-      } catch (syncError) {
-        console.warn(
-          '[Planning] Failed to sync un-check-in to server, keeping local copy:',
-          syncError
-        )
-        // Occurrence is already updated locally, so don't throw
-      }
-    }
+    await sendToServer([], [sanitizedOccurrence], () =>
+      planningApi.updateOccurrence(sanitizedOccurrence)
+    )
 
     return { success: true }
   },
@@ -2060,6 +2214,12 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
     if (state._wsHandlers) {
       return
     }
+
+    // Changed here too, so the server decides which one counts
+    const isUnsent = <T extends { id: string }>(
+      unsent: ReturnType<typeof unsentChanges<T>>,
+      record: T
+    ) => unsent.list(readUserId()).some(({ id }) => id === record.id)
 
     const upsertPlanFromSync = (
       planData: unknown,
@@ -2071,18 +2231,17 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
 
       const sanitizedPlan = sanitizeForStorage(planData as PracticePlan)
       const sanitizedOccurrences = Array.isArray(occurrenceData)
-        ? (occurrenceData
-            .map(raw =>
-              raw && typeof raw === 'object'
-                ? sanitizeForStorage(raw as PlanOccurrence)
-                : null
-            )
-            .filter(Boolean) as PlanOccurrence[])
+        ? occurrenceData
+            .filter(raw => raw !== null && typeof raw === 'object')
+            .map(raw => sanitizeForStorage(raw as PlanOccurrence))
+            .filter(occurrence => !isUnsent(unsentOccurrences, occurrence))
         : []
 
       set(current => {
         const plansMap = new Map(current.plansMap)
-        plansMap.set(sanitizedPlan.id, sanitizedPlan)
+        if (!isUnsent(unsentPlans, sanitizedPlan)) {
+          plansMap.set(sanitizedPlan.id, sanitizedPlan)
+        }
 
         const occurrencesMap = new Map(current.occurrencesMap)
         sanitizedOccurrences.forEach(occurrence => {
@@ -2107,6 +2266,7 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
       const sanitizedOccurrence = sanitizeForStorage(
         occurrenceData as PlanOccurrence
       )
+      if (isUnsent(unsentOccurrences, sanitizedOccurrence)) return
 
       set(current => {
         const occurrencesMap = new Map(current.occurrencesMap)

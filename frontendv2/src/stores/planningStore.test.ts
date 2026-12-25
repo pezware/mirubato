@@ -16,12 +16,13 @@ import {
 } from '../tests/builders/planning.builders'
 
 // Mock the planningApi
-vi.mock('../api/planning', () => ({
+vi.mock('../api/planning', async importOriginal => ({
+  ...(await importOriginal<typeof import('../api/planning')>()),
   planningApi: {
     getPlanningData: vi.fn(),
     createPlan: vi.fn(),
     updatePlan: vi.fn(),
-    deletePlan: vi.fn(),
+    push: vi.fn(),
     updateOccurrence: vi.fn(),
   },
 }))
@@ -53,6 +54,7 @@ describe('usePlanningStore', () => {
     // Clear localStorage data and set auth token
     localStorageData = {
       'auth-token': 'test-auth-token',
+      'mirubato:user': JSON.stringify({ id: 'user_test_123' }),
     }
 
     // Setup localStorage mock
@@ -698,7 +700,7 @@ describe('usePlanningStore', () => {
         occurrences,
       })
 
-      vi.mocked(planningApi.deletePlan).mockResolvedValue(undefined)
+      vi.mocked(planningApi.push).mockResolvedValue(undefined)
 
       await act(async () => {
         await usePlanningStore.getState().deletePlan(plan.id)
@@ -711,7 +713,11 @@ describe('usePlanningStore', () => {
       })
 
       // Check API was called with plan and occurrences
-      expect(planningApi.deletePlan).toHaveBeenCalledWith(plan, occurrences)
+      const deletedAt = expect.any(String)
+      expect(planningApi.push).toHaveBeenCalledWith(
+        [{ ...plan, deletedAt }],
+        occurrences.map(occurrence => ({ ...occurrence, deletedAt }))
+      )
     })
 
     it('should handle deletion of non-existent plan gracefully', async () => {
@@ -720,7 +726,7 @@ describe('usePlanningStore', () => {
       })
 
       // Should not throw, just return early
-      expect(planningApi.deletePlan).not.toHaveBeenCalled()
+      expect(planningApi.push).not.toHaveBeenCalled()
     })
 
     it('should handle API failure during deletion', async () => {
@@ -728,9 +734,7 @@ describe('usePlanningStore', () => {
       const plansMap = new Map([[plan.id, plan]])
       usePlanningStore.setState({ plansMap, plans: [plan] })
 
-      vi.mocked(planningApi.deletePlan).mockRejectedValue(
-        new Error('Delete failed')
-      )
+      vi.mocked(planningApi.push).mockRejectedValue(new Error('Delete failed'))
 
       // With offline-first pattern, this should NOT throw
       await act(async () => {

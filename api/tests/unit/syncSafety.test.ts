@@ -532,4 +532,19 @@ describe('sync safety on a real D1 database', () => {
       expect((await pull()).entries[0].notes).toBe(`notes at ${T2}`)
     })
   })
+
+  it('stores a session whose check-in was undone', async () => {
+    const response = await push({
+      planOccurrences: [
+        {
+          id: 'occurrence-1',
+          planId: 'plan-1',
+          status: 'scheduled',
+          metrics: { previousCheckIn: { uncheckedAt: T1, reason: 'mistake' } },
+          updatedAt: T1,
+        },
+      ],
+    })
+    expect(response.success).toBe(true)
+  })
 })

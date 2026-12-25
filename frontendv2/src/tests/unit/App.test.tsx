@@ -104,6 +104,28 @@ describe('App', () => {
     window.history.pushState({}, '', '/')
   })
 
+  it('refreshes when the connection is back', async () => {
+    render(<App />)
+    await waitFor(() => expect(mockRefreshAuth).toHaveBeenCalledTimes(2))
+    act(() => void window.dispatchEvent(new Event('online')))
+    expect(mockRefreshAuth).toHaveBeenCalledTimes(3)
+  })
+
+  it('tries again on a page change if the server was not reached', async () => {
+    vi.mocked(localStorage.getItem).mockImplementation(key =>
+      key === 'auth-token' ? 'of-anna' : null
+    )
+    render(<App />)
+    await waitFor(() => expect(mockRefreshAuth).toHaveBeenCalledTimes(2))
+    act(() => {
+      window.history.pushState({}, '', '/about')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await waitFor(() => expect(mockRefreshAuth).toHaveBeenCalledTimes(3))
+    vi.mocked(localStorage.getItem).mockReset()
+    window.history.pushState({}, '', '/')
+  })
+
   it('follows another tab that signs in to another account', async () => {
     const endSession = vi.fn().mockResolvedValue(undefined)
     const state = {
