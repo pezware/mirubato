@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { apiClient } from './client'
-import { planningApi, type PracticePlan, type PlanOccurrence } from './planning'
+import {
+  OutdatedCopyError,
+  planningApi,
+  type PracticePlan,
+  type PlanOccurrence,
+} from './planning'
 import {
   buildPracticePlan,
   buildPlanOccurrence,
@@ -315,65 +320,27 @@ describe('planningApi', () => {
     })
   })
 
-  describe('deletePlan', () => {
-    it('should soft delete a plan and its occurrences', async () => {
-      const plan = buildPracticePlan()
-      const occurrences = [
-        buildPlanOccurrence({ planId: plan.id }),
-        buildPlanOccurrence({ planId: plan.id }),
-      ]
-
-      const mockResponse = {
-        data: { success: true },
-      }
-      vi.mocked(apiClient.post).mockResolvedValue(mockResponse)
-
-      await planningApi.deletePlan(plan, occurrences)
-
-      const callArgs = vi.mocked(apiClient.post).mock.calls[0]
-      const pushedChanges = callArgs[1].changes
-
-      // Verify soft delete (deletedAt timestamp added)
-      expect(pushedChanges.practicePlans[0].deletedAt).toBeDefined()
-      expect(pushedChanges.practicePlans[0].id).toBe(plan.id)
-
-      expect(pushedChanges.planOccurrences).toHaveLength(2)
-      pushedChanges.planOccurrences.forEach((occ: PlanOccurrence) => {
-        expect(occ.deletedAt).toBeDefined()
-        expect(occ.planId).toBe(plan.id)
+  describe('push', () => {
+    const push = (answer: object) => {
+      vi.mocked(apiClient.post).mockResolvedValue({
+        data: { success: true, conflicts: [], rejected: [], ...answer },
       })
+      return planningApi.push([buildPracticePlan()], [buildPlanOccurrence()])
+    }
+
+    it('succeeds if everything was stored', async () => {
+      await expect(push({})).resolves.toBeUndefined()
     })
 
-    it('should handle delete failure', async () => {
-      const plan = buildPracticePlan()
-      const occurrences = [buildPlanOccurrence()]
-
-      const mockResponse = {
-        data: { success: false },
-      }
-      vi.mocked(apiClient.post).mockResolvedValue(mockResponse)
-
-      await expect(planningApi.deletePlan(plan, occurrences)).rejects.toThrow(
-        'Failed to delete practice plan'
-      )
+    it('fails with the reason if a record is not valid', async () => {
+      const conflicts = [{ entityId: 'plan1', reason: 'Invalid rule' }]
+      await expect(push({ conflicts })).rejects.toThrow('Invalid rule')
     })
 
-    it('should handle empty occurrences during delete', async () => {
-      const plan = buildPracticePlan()
-      const occurrences: PlanOccurrence[] = []
-
-      const mockResponse = {
-        data: { success: true },
-      }
-      vi.mocked(apiClient.post).mockResolvedValue(mockResponse)
-
-      await planningApi.deletePlan(plan, occurrences)
-
-      const callArgs = vi.mocked(apiClient.post).mock.calls[0]
-      const pushedChanges = callArgs[1].changes
-
-      expect(pushedChanges.practicePlans).toHaveLength(1)
-      expect(pushedChanges.planOccurrences).toHaveLength(0)
+    it('says that the server has a later version', async () => {
+      await expect(
+        push({ rejected: [{ entityId: 'plan1' }] })
+      ).rejects.toBeInstanceOf(OutdatedCopyError)
     })
   })
 

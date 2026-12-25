@@ -1102,32 +1102,73 @@ const unsentOccurrences = unsentChanges<PlanOccurrence>('occurrences')
 /** Whose record it is. Those made while signed out belong to nobody yet. */
 const ownerOf = (record: { user_id?: string }) => record.user_id ?? readUserId()
 
-/** Sends changes that are noted as unsent. Returns whether they arrived. */
+type SendResult = 'sent' | 'invalid' | 'refused' | 'unreachable'
+
+/** Sends changes that are noted as unsent. */
 const sendNoted = async (
   userId: string | null,
   plans: PracticePlan[],
   occurrences: PlanOccurrence[],
   send: () => Promise<unknown>
-): Promise<boolean> => {
+): Promise<SendResult> => {
   const isOnline =
     !usePlanningStore.getState().isLocalMode &&
     localStorage.getItem('auth-token') !== null
-  if (!isOnline || userId !== readUserId()) return false
+  if (!isOnline || userId !== readUserId()) return 'unreachable'
 
   try {
     await send()
   } catch (error) {
     if (!(error instanceof OutdatedCopyError)) {
       console.warn('[Planning] Could not send a change yet:', error)
-      return false
+      if (!isAxiosError(error)) return 'refused'
+      const status = error.response?.status ?? 500
+      if (status >= 500) return 'unreachable'
+      return status === 400 ? 'invalid' : 'refused'
     }
     // Another device was later, so its version has to be fetched
     usePlanningStore.setState({ hasLoaded: false })
   }
   unsentPlans.remove(userId, plans)
   unsentOccurrences.remove(userId, occurrences)
-  return true
+  return 'sent'
 }
+
+/** Sends everything that an account has noted as unsent. */
+const sendAllNoted = async (userId: string): Promise<void> => {
+  const send = (plans: PracticePlan[], occurrences: PlanOccurrence[]) =>
+    sendNoted(userId, plans, occurrences, () =>
+      planningApi.push(plans, occurrences)
+    )
+
+  // One plan at a time, so that one the server refuses holds up no other
+  const planIds = new Set([
+    ...unsentPlans.list(userId).map(plan => plan.id),
+    ...unsentOccurrences.list(userId).map(occurrence => occurrence.planId),
+  ])
+  for (const planId of planIds) {
+    // Read now, as they can change while another plan is being sent
+    const plans = unsentPlans.list(userId).filter(({ id }) => id === planId)
+    const occurrences = unsentOccurrences
+      .list(userId)
+      .filter(occurrence => occurrence.planId === planId)
+    if (plans.length + occurrences.length === 0) continue
+
+    const result = await send(plans, occurrences)
+    if (result === 'unreachable') return
+    if (result !== 'invalid' || plans.length + occurrences.length === 1) {
+      continue
+    }
+    // One of the records is invalid, and the others can still arrive
+    for (const plan of plans) await send([plan], [])
+    for (const occurrence of occurrences) await send([], [occurrence])
+  }
+}
+
+let sending: { userId: string; promise: Promise<void> } | null = null
+
+/** Whose plans are in the store. */
+let shownFor: string | null = null
 
 /**
  * Notes changes for the server and sends them, if there is a connection. What
@@ -1168,10 +1209,13 @@ const takeForAccount = <
   for (const record of unsent.list(userId)) records.set(record.id, record)
 
   const previousId = readSynced().userId ?? userId
+  const noted = new Set(unsent.list(previousId).map(({ id }) => id))
   const own = new Map<string, T>()
   for (const record of records.values()) {
     const owned = { ...record, user_id: record.user_id ?? previousId }
-    if (!record.user_id) unsent.add(previousId, [owned])
+    if (!record.user_id && !noted.has(record.id)) {
+      unsent.add(previousId, [owned])
+    }
     if (owned.user_id === userId && !owned.deletedAt) own.set(owned.id, owned)
   }
   return own
@@ -1212,11 +1256,12 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
   setLocalMode: (isLocal: boolean) => {
     console.log(`[Planning] ${isLocal ? 'Entering' : 'Exiting'} local mode`)
     // What was loaded without the server is not all there is
-    const isGoingOnline = get().isLocalMode && !isLocal
-    set({ isLocalMode: isLocal, ...(isGoingOnline && { hasLoaded: false }) })
-
     const userId = readUserId()
-    if (!isGoingOnline || !userId) return
+    const isStarting = !isLocal && (get().isLocalMode || shownFor !== userId)
+    set({ isLocalMode: isLocal, ...(isStarting && { hasLoaded: false }) })
+
+    if (!isStarting || !userId) return
+    shownFor = userId
     const plansMap = takeForAccount(
       readFromStorage<PracticePlan>(PLANS_STORAGE_KEY),
       unsentPlans,
@@ -1268,8 +1313,8 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
 
     set({ isLoading: true, error: null })
 
+    const userId = readUserId()
     try {
-      const userId = readUserId()
       await get().pushLocalPlans()
       const before = get()
       const pulled = await planningApi.getPlanningData()
@@ -1306,6 +1351,10 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
         hasLoaded: true,
       })
     } catch (error) {
+      if (readUserId() !== userId) {
+        set({ isLoading: false })
+        return
+      }
       const message =
         error instanceof Error ? error.message : 'Failed to load practice plans'
       set({
@@ -1320,36 +1369,13 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
     const userId = readUserId()
     if (!userId || get().isLocalMode) return
 
-    // One plan at a time, so that one the server refuses holds up no other
-    const planIds = new Set([
-      ...unsentPlans.list(userId).map(plan => plan.id),
-      ...unsentOccurrences.list(userId).map(occurrence => occurrence.planId),
-    ])
-    const send = (plans: PracticePlan[], occurrences: PlanOccurrence[]) =>
-      sendNoted(userId, plans, occurrences, () =>
-        planningApi.push(plans, occurrences)
-      )
-    for (const planId of planIds) {
-      // Read now, as they can change while another plan is being sent
-      const plans = unsentPlans.list(userId).filter(({ id }) => id === planId)
-      const occurrences = unsentOccurrences
-        .list(userId)
-        .filter(occurrence => occurrence.planId === planId)
-      let refused = false
-      const arrived = await sendNoted(userId, plans, occurrences, async () => {
-        try {
-          await planningApi.push(plans, occurrences)
-        } catch (error) {
-          refused = isAxiosError(error) && error.response?.status === 400
-          throw error
-        }
+    if (sending?.userId !== userId) {
+      const promise = sendAllNoted(userId).finally(() => {
+        if (sending?.promise === promise) sending = null
       })
-      if (arrived || !refused || plans.length + occurrences.length < 2) continue
-
-      // One of the records is invalid, and the others can still arrive
-      for (const plan of plans) await send([plan], [])
-      for (const occurrence of occurrences) await send([], [occurrence])
+      sending = { userId, promise }
     }
+    await sending.promise
   },
 
   createPlan: async draft => {
@@ -1919,10 +1945,13 @@ export const usePlanningStore = create<PlanningState>((set, get) => ({
     })
 
     const deletedAt = nextEditTime({ ...existingPlan })
-    await sendToServer(
-      [{ ...existingPlan, deletedAt }],
-      relatedOccurrences.map(occurrence => ({ ...occurrence, deletedAt })),
-      () => planningApi.deletePlan(existingPlan, relatedOccurrences)
+    const deletedPlan = { ...existingPlan, deletedAt }
+    const deletedOccurrences = relatedOccurrences.map(occurrence => ({
+      ...occurrence,
+      deletedAt,
+    }))
+    await sendToServer([deletedPlan], deletedOccurrences, () =>
+      planningApi.push([deletedPlan], deletedOccurrences)
     )
   },
 

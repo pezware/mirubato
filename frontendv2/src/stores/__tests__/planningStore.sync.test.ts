@@ -416,6 +416,42 @@ describe('practice plans of an account', () => {
     expect(server.ben).toBeUndefined()
   })
 
+  it('shows no plans of the account before if it never signed out', async () => {
+    await signIn('anna')
+    await create('Of Anna')
+    await store().loadPlanningData()
+    await signIn('ben')
+    expect(titles()).toEqual([])
+    expect(store().hasLoaded).toBe(false)
+  })
+
+  it('keeps a deletion of the account before despite an old copy', async () => {
+    const { plan } = await create('Of Anna')
+    const old = localStorage.getItem('mirubato:planning:plans')!
+    localStorage.setItem(
+      'mirubato:logbook:synced',
+      JSON.stringify({ userId: 'anna' })
+    )
+    await signIn('anna')
+    isReachable = false
+    await store().deletePlan(plan.id)
+    isReachable = true
+    localStorage.setItem('mirubato:planning:plans', old)
+    signOut()
+    await signIn('ben')
+    signOut()
+    await signIn('anna')
+    expect(onServer('anna')).toEqual([])
+  })
+
+  it('stops at the first failure if the server cannot be reached', async () => {
+    await create('First')
+    await create('Second')
+    vi.mocked(apiClient.post).mockRejectedValue(new AxiosError('Network Error'))
+    await Promise.all([signIn('anna'), store().pushLocalPlans()])
+    expect(apiClient.post).toHaveBeenCalledOnce()
+  })
+
   it('stops sending when another account signs in', async () => {
     await signIn('anna')
     isReachable = false

@@ -134,8 +134,6 @@ interface RepertoireStore {
   cacheScoreMetadata: (scoreId: string, metadata: ScoreMetadata) => void
   getScoreMetadata: (scoreId: string) => ScoreMetadata | undefined
 
-  // Cleanup duplicates
-
   // Sync function
   syncLocalData: () => Promise<void>
 

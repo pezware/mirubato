@@ -303,19 +303,6 @@ export const planningApi = {
     return { plan: payloadPlan, occurrences: payloadOccurrences }
   },
 
-  deletePlan: async (plan: PracticePlan, occurrences: PlanOccurrence[]) => {
-    const deletedAt = new Date().toISOString()
-    await push(
-      {
-        practicePlans: [sanitize({ ...plan, deletedAt })],
-        planOccurrences: occurrences.map(occurrence =>
-          sanitize({ ...occurrence, deletedAt })
-        ),
-      },
-      'Failed to delete practice plan'
-    )
-  },
-
   updateOccurrence: async (occurrence: PlanOccurrence) => {
     const payloadOccurrence = sanitize(occurrence)
     await push(
