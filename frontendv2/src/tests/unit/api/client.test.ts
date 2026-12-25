@@ -329,6 +329,38 @@ describe('API Client', () => {
         expect(localStorage.removeItem).not.toHaveBeenCalled()
       })
 
+      it('should keep the session and page when a sign-in is refused', async () => {
+        let capturedErrorHandler: (error: unknown) => Promise<unknown>
+
+        vi.doMock('axios', () => ({
+          default: {
+            create: vi.fn(() => ({
+              interceptors: {
+                request: { use: vi.fn() },
+                response: {
+                  use: vi.fn((_success, error) => {
+                    capturedErrorHandler = error
+                  }),
+                },
+              },
+              get: vi.fn(),
+            })),
+          },
+        }))
+        await import('../../../api/client')
+        vi.mocked(localStorage.removeItem).mockClear()
+        window.location.pathname = '/profile'
+        window.location.href = '/profile'
+
+        for (const url of ['/api/auth/google', '/api/auth/verify-magic-link']) {
+          const error = { response: { status: 401 }, config: { url } }
+          await expect(capturedErrorHandler!(error)).rejects.toEqual(error)
+        }
+
+        expect(localStorage.removeItem).not.toHaveBeenCalled()
+        expect(window.location.href).toBe('/profile')
+      })
+
       it('should redirect on 401 for protected routes', async () => {
         let capturedErrorHandler: (error: unknown) => Promise<unknown>
 

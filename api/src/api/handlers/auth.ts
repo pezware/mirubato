@@ -83,11 +83,13 @@ authHandler.post(
     const db = new DatabaseHelpers(c.env.DB)
 
     try {
-      // Verify token
       const { email } = await verifyMagicLinkToken(
         token,
         c.env.MAGIC_LINK_SECRET
-      )
+      ).catch(error => {
+        console.error('Magic link rejected:', error)
+        throw new AuthenticationError('Invalid or expired token')
+      })
 
       // Create or update user
       const userId = await db.upsertUser({
@@ -142,23 +144,10 @@ authHandler.post(
         refreshToken,
         expiresIn: 2592000, // 30 days in seconds
       })
-    } catch (error: unknown) {
+    } catch (error) {
+      if (error instanceof AuthenticationError) throw error
       console.error('Error verifying magic link:', error)
-
-      // Handle specific error cases
-      const errorMessage =
-        error instanceof Error ? error.message : String(error)
-      if (errorMessage?.includes('JWT expired')) {
-        throw new AuthenticationError('Token has expired')
-      } else if (errorMessage?.includes('invalid signature')) {
-        throw new AuthenticationError('Invalid or expired token')
-      } else if (errorMessage?.includes('D1_TYPE_ERROR')) {
-        // This shouldn't happen anymore, but log it clearly
-        console.error('Database type error:', error)
-        throw new InternalError('Database error')
-      }
-
-      throw new AuthenticationError('Invalid or expired token')
+      throw new InternalError('Failed to sign in')
     }
   }
 )
@@ -180,6 +169,11 @@ authHandler.post(
       const tokenInfoResponse = await fetch(
         `https://oauth2.googleapis.com/tokeninfo?id_token=${credential}`
       )
+
+      // Google itself is failing, which says nothing about the credential
+      if (tokenInfoResponse.status === 429 || tokenInfoResponse.status >= 500) {
+        throw new Error(`Google tokeninfo answered ${tokenInfoResponse.status}`)
+      }
 
       if (!tokenInfoResponse.ok) {
         throw new AuthenticationError('Invalid credentials')
@@ -259,8 +253,9 @@ authHandler.post(
         expiresIn: 2592000, // 30 days in seconds
       })
     } catch (error) {
+      if (error instanceof AuthenticationError) throw error
       console.error('Error with Google auth:', error)
-      throw new AuthenticationError('Invalid credentials')
+      throw new InternalError('Failed to sign in')
     }
   }
 )
@@ -277,8 +272,11 @@ authHandler.post('/refresh', async c => {
   }
 
   try {
-    // Verify refresh token
-    const payload = await verifyToken(refreshToken, c.env.JWT_SECRET)
+    const payload = await verifyToken(refreshToken, c.env.JWT_SECRET).catch(
+      () => {
+        throw new AuthenticationError('Invalid or expired token')
+      }
+    )
     const userId = payload.sub as string
 
     // Get user
@@ -286,7 +284,7 @@ authHandler.post('/refresh', async c => {
     const user = await db.findUserById(userId)
 
     if (!user) {
-      throw new NotFoundError('User not found')
+      throw new AuthenticationError('Invalid or expired token')
     }
 
     // Generate new access token
@@ -309,8 +307,10 @@ authHandler.post('/refresh', async c => {
       accessToken,
       expiresIn: 604800, // 7 days in seconds
     })
-  } catch {
-    throw new AuthenticationError('Invalid or expired token')
+  } catch (error) {
+    if (error instanceof AuthenticationError) throw error
+    console.error('Error refreshing token:', error)
+    throw new InternalError('Failed to refresh token')
   }
 })
 

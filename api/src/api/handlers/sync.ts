@@ -101,7 +101,8 @@ syncHandler.post('/pull', async c => {
       syncToken,
       timestamp: new Date().toISOString(),
     })
-  } catch {
+  } catch (error) {
+    console.error('Failed to pull sync data:', error)
     throw new InternalError('Failed to pull sync data')
   }
 })
@@ -785,42 +786,8 @@ syncHandler.post('/push', validateBody(schemas.syncChanges), async c => {
     const result = await processSync()
     return c.json(result)
   } catch (error) {
-    // Enhanced error details for all environments temporarily
-    const errorMessage =
-      error instanceof Error ? error.message : 'Unknown error'
-    const errorDetails = {
-      userId,
-      deviceId,
-      entriesCount: changes.entries?.length || 0,
-      goalsCount: changes.goals?.length || 0,
-      practicePlansCount: changes.practicePlans?.length || 0,
-      planOccurrencesCount: changes.planOccurrences?.length || 0,
-      // Add first entry details for debugging
-      firstEntry: changes.entries?.[0]
-        ? {
-            id: (changes.entries[0] as Record<string, unknown>).id,
-            hasDeletedAt:
-              'deletedAt' in (changes.entries[0] as Record<string, unknown>),
-            keys: Object.keys(changes.entries[0] as Record<string, unknown>),
-          }
-        : null,
-    }
-
-    // Return detailed error response
-    return c.json(
-      {
-        success: false,
-        error: errorMessage,
-        stack:
-          c.env.ENVIRONMENT !== 'production'
-            ? error instanceof Error
-              ? error.stack
-              : undefined
-            : undefined,
-        details: errorDetails,
-      },
-      500
-    )
+    console.error('Failed to push sync data:', error)
+    throw new InternalError('Failed to push sync data')
   }
 })
 
@@ -890,7 +857,8 @@ syncHandler.post('/batch', validateBody(schemas.syncBatch), async c => {
       conflicts,
       newSyncToken,
     })
-  } catch {
+  } catch (error) {
+    console.error('Failed to perform batch sync:', error)
     throw new InternalError('Failed to perform batch sync')
   }
 })
@@ -916,7 +884,8 @@ syncHandler.get('/status', async c => {
       deviceCount: metadata?.device_count || 1,
       entityCount: (syncData as { results: unknown[] }).results.length,
     })
-  } catch {
+  } catch (error) {
+    console.error('Failed to get sync status:', error)
     throw new InternalError('Failed to get sync status')
   }
 })

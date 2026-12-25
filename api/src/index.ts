@@ -2,6 +2,8 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { logger } from 'hono/logger'
 import { HTTPException } from 'hono/http-exception'
+import type { ContentfulStatusCode } from 'hono/utils/http-status'
+import { WorkerError } from '@mirubato/workers-utils'
 import { api } from './api/routes'
 import { healthHandler } from './api/handlers/health'
 import { docsHandler } from './api/handlers/docs'
@@ -210,11 +212,6 @@ app.get('/', c => {
         <p>Download the OpenAPI specification</p>
       </a>
       
-      <a href="/metrics" class="link">
-        <h3>📊 Metrics</h3>
-        <p>Prometheus-compatible metrics</p>
-      </a>
-      
       <a href="/docs/rapidoc" class="link">
         <h3>⚡ RapiDoc</h3>
         <p>Modern API documentation</p>
@@ -248,6 +245,19 @@ app.onError((err, c) => {
         code: err.status,
       },
       err.status
+    )
+  }
+
+  // The errors that handlers throw on purpose, such as "not found"
+  if (err instanceof WorkerError) {
+    if (err.statusCode >= 500) console.error('Request failed:', err)
+    return c.json(
+      {
+        success: false,
+        error: err.message,
+        code: err.statusCode,
+      },
+      err.statusCode as ContentfulStatusCode
     )
   }
 

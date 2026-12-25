@@ -216,7 +216,8 @@ const extractPreviewSegments = (
 
 const fetchSourcePlanSegments = async (
   db: D1Database,
-  template: z.infer<typeof PlanTemplateSchema>
+  template: z.infer<typeof PlanTemplateSchema>,
+  templateOwnerId: string
 ): Promise<PlanSegment[] | null> => {
   if (!template.sourcePlanId) {
     return null
@@ -228,7 +229,8 @@ const fetchSourcePlanSegments = async (
         `
         SELECT data
         FROM sync_data
-        WHERE entity_type = ?
+        WHERE user_id = ?
+          AND entity_type = ?
           AND json_extract(data, '$.planId') = ?
           AND deleted_at IS NULL
         ORDER BY updated_at DESC
@@ -236,6 +238,7 @@ const fetchSourcePlanSegments = async (
       `
       )
       .bind(
+        templateOwnerId,
         'plan_occurrence',
         template.sourcePlanId,
         SOURCE_PLAN_OCCURRENCE_LOOKBACK
@@ -306,11 +309,14 @@ templatesHandler.post(
 
     try {
       // 1. Fetch the template from database
-      // Templates can be from any user (public templates), so we query without user restriction
+      // A private template can be adopted only by its owner
       const templateRecord = await c.env.DB.prepare(
-        'SELECT * FROM sync_data WHERE entity_type = ? AND entity_id = ? AND deleted_at IS NULL'
+        `SELECT * FROM sync_data
+         WHERE entity_type = ? AND entity_id = ? AND deleted_at IS NULL
+           AND (user_id = ? OR json_extract(data, '$.visibility') = 'public')
+         ORDER BY user_id = ? DESC`
       )
-        .bind('plan_template', templateId)
+        .bind('plan_template', templateId, userId, userId)
         .first<{ data: string; user_id: string; updated_at: string }>()
 
       if (!templateRecord) {
@@ -376,7 +382,11 @@ templatesHandler.post(
       const occurrenceId = `plan_occ_${nanoid()}`
 
       const sourceSegments =
-        (await fetchSourcePlanSegments(c.env.DB, template)) ||
+        (await fetchSourcePlanSegments(
+          c.env.DB,
+          template,
+          templateRecord.user_id
+        )) ||
         extractPreviewSegments(
           template.metadata as Record<string, unknown> | undefined
         )
@@ -491,7 +501,6 @@ templatesHandler.post(
       return c.json(
         {
           error: 'Failed to adopt template',
-          details: error instanceof Error ? error.message : 'Unknown error',
         },
         500
       )

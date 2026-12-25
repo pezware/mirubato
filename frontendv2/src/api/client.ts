@@ -70,6 +70,10 @@ function isIdempotentOperation(url: string): boolean {
   return idempotentPaths.some(path => url.includes(path))
 }
 
+// A 401 from these means the link or credential was refused, not that the
+// session ended
+const signInPaths = ['/api/auth/verify-magic-link', '/api/auth/google']
+
 // Response interceptor for error handling
 apiClient.interceptors.response.use(
   response => response,
@@ -78,7 +82,8 @@ apiClient.interceptors.response.use(
     const sent = error.config?.headers?.Authorization
     // Another account may have signed in since; its token is still good
     const isCurrent = !sent || !token || sent === `Bearer ${token}`
-    if (error.response?.status === 401 && isCurrent) {
+    const isSignIn = signInPaths.includes(error.config?.url ?? '')
+    if (error.response?.status === 401 && isCurrent && !isSignIn) {
       // Token expired or invalid
       localStorage.removeItem('auth-token')
       localStorage.removeItem('refresh-token')
