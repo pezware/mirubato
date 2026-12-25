@@ -104,7 +104,9 @@ userHandler.put(
           data: {
             ...before,
             ...preferences,
-            updatedAt: editTimeAfter(before, stored?.updated_at),
+            updatedAt: stored
+              ? editTimeAfter(before, stored.updated_at)
+              : new Date().toISOString(),
           },
         },
       ])
