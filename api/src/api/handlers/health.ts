@@ -21,52 +21,8 @@ healthHandler.get('/readyz', async c => {
 
     return c.json({ status: 'ready' })
   } catch (error) {
-    return c.json({ status: 'not ready', error: error?.toString() }, 503)
-  }
-})
-
-// Debug endpoint to test JWT functionality (remove in production)
-healthHandler.get('/debug/jwt-test', async c => {
-  if (c.env.ENVIRONMENT === 'production') {
-    return c.json({ error: 'Not available in production' }, 404)
-  }
-
-  try {
-    const { SignJWT, jwtVerify } = await import('jose')
-    const secret = c.env.JWT_SECRET || ''
-
-    // Create a test token
-    const testToken = await new SignJWT({
-      test: true,
-      service: 'api',
-      timestamp: Date.now(),
-    })
-      .setProtectedHeader({ alg: 'HS256' })
-      .setIssuedAt()
-      .setExpirationTime('1m')
-      .sign(new TextEncoder().encode(secret))
-
-    // Verify it
-    const { payload } = await jwtVerify(
-      testToken,
-      new TextEncoder().encode(secret)
-    )
-
-    return c.json({
-      success: true,
-      service: 'api',
-      secretLength: secret.length,
-      secretPrefix: secret.substring(0, 4) + '...',
-      testToken: testToken.substring(0, 50) + '...',
-      verified: true,
-      payload,
-    })
-  } catch (error) {
-    return c.json({
-      success: false,
-      service: 'api',
-      error: error?.toString(),
-    })
+    console.error('Readiness check failed:', error)
+    return c.json({ status: 'not ready' }, 503)
   }
 })
 
@@ -131,94 +87,16 @@ healthHandler.get('/health', async c => {
     )
   } catch (error) {
     console.error('Health check error:', error)
-    const errorMessage = error instanceof Error ? error.message : String(error)
-    const errorStack = error instanceof Error ? error.stack : undefined
     return c.json(
       {
         status: 'error',
         version: SERVICE_VERSION,
         environment: c.env.ENVIRONMENT,
         timestamp: new Date().toISOString(),
-        error: errorMessage,
-        stack: errorStack,
       },
       500
     )
   }
-})
-
-/**
- * Detailed health check with extended information
- */
-healthHandler.get('/health/detailed', async c => {
-  const startTime = Date.now()
-
-  // Get system information
-  const systemInfo = {
-    cloudflareRay: c.req.header('CF-Ray'),
-    colo: c.req.header('CF-IPCountry'),
-    requestId:
-      c.req.header('X-Request-Id') ||
-      `req-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-  }
-
-  // Run extended checks
-  const checks = await Promise.all([
-    checkDatabaseTables(c.env.DB),
-    checkAPIEndpoints(c.env),
-    checkMemoryUsage(),
-    checkDependencies(c.env),
-  ])
-
-  const [tables, endpoints, memory, dependencies] = checks
-
-  return c.json({
-    timestamp: new Date().toISOString(),
-    environment: c.env.ENVIRONMENT,
-    version: SERVICE_VERSION,
-    latency: Date.now() - startTime,
-    system: systemInfo,
-    database: {
-      tables,
-      connectionPool: 'healthy', // Cloudflare manages this
-    },
-    api: {
-      endpoints,
-      rateLimit: c.env.RATE_LIMITER ? 'enabled' : 'disabled',
-    },
-    resources: {
-      memory,
-      cpu: 'managed by Cloudflare',
-    },
-    dependencies,
-  })
-})
-
-/**
- * Metrics endpoint (Prometheus format)
- */
-healthHandler.get('/metrics', c => {
-  // Basic metrics - in production, use a proper metrics library
-  const metrics = `
-# HELP http_requests_total Total number of HTTP requests
-# TYPE http_requests_total counter
-http_requests_total{method="GET",status="200"} 0
-
-# HELP http_request_duration_seconds HTTP request latency
-# TYPE http_request_duration_seconds histogram
-http_request_duration_seconds_bucket{le="0.1"} 0
-http_request_duration_seconds_bucket{le="0.5"} 0
-http_request_duration_seconds_bucket{le="1"} 0
-http_request_duration_seconds_bucket{le="+Inf"} 0
-
-# HELP api_version API version info
-# TYPE api_version gauge
-api_version{version="${SERVICE_VERSION}",environment="${c.env.ENVIRONMENT}"} 1
-`.trim()
-
-  return c.text(metrics, 200, {
-    'Content-Type': 'text/plain; version=0.0.4',
-  })
 })
 
 // Helper functions
@@ -233,9 +111,9 @@ async function checkDatabase(db: D1Database) {
       latency,
     }
   } catch (error) {
+    console.error('Health check failed in checkDatabase:', error)
     return {
       status: 'unhealthy' as const,
-      error: error?.toString(),
     }
   }
 }
@@ -279,10 +157,10 @@ async function checkAuthService(env: Env) {
       message: 'All auth secrets configured and JWT functional',
     }
   } catch (error) {
+    console.error('Health check failed in checkAuthService:', error)
     return {
       status: 'unhealthy' as const,
       message: 'Auth secrets present but JWT not functional',
-      error: error instanceof Error ? error.message : String(error),
     }
   }
 }
@@ -318,33 +196,19 @@ async function checkKVStore(kv: KVNamespace | undefined) {
       operation: 'read/write test successful',
     }
   } catch (error) {
+    console.error('Health check failed in checkKVStore:', error)
     return {
       status: 'unhealthy' as const,
-      error: error?.toString(),
     }
   }
 }
 
-async function checkRateLimiter(rateLimiter: RateLimit | undefined) {
-  if (!rateLimiter) {
-    return {
-      status: 'healthy' as const,
-      message: 'Rate limiter not configured (optional)',
-    }
-  }
-
-  try {
-    // Check if rate limiter is responding
-    // Note: We don't actually consume a limit here, just check if it exists
-    return {
-      status: 'healthy' as const,
-      message: 'Rate limiter available',
-    }
-  } catch (error) {
-    return {
-      status: 'unhealthy' as const,
-      error: error?.toString(),
-    }
+function checkRateLimiter(rateLimiter: RateLimit | undefined) {
+  return {
+    status: 'healthy' as const,
+    message: rateLimiter
+      ? 'Rate limiter available'
+      : 'Rate limiter not configured (optional)',
   }
 }
 
@@ -413,91 +277,10 @@ async function runSmokeTests(env: Env) {
       message: allPassed ? 'All smoke tests passed' : 'Some smoke tests failed',
     }
   } catch (error) {
+    console.error('Health check failed in runSmokeTests:', error)
     return {
       status: 'unhealthy' as const,
       tests,
-      error: error?.toString(),
     }
-  }
-}
-
-async function checkDatabaseTables(db: D1Database) {
-  try {
-    // Check critical tables exist and have data
-    const tables = ['users', 'practice_sessions', 'goals', 'sync_status']
-    const results: Record<string, { exists: boolean; rowCount: number }> = {}
-
-    for (const table of tables) {
-      try {
-        const result = await db
-          .prepare(`SELECT COUNT(*) as count FROM ${table}`)
-          .first()
-        results[table] = {
-          exists: true,
-          rowCount: Number(result?.count) || 0,
-        }
-      } catch {
-        results[table] = {
-          exists: false,
-          rowCount: 0,
-        }
-      }
-    }
-
-    return results
-  } catch (error) {
-    return { error: error?.toString() }
-  }
-}
-
-async function checkAPIEndpoints(_env: Env) {
-  // List of critical endpoints to check
-  const endpoints = [
-    { path: '/auth/providers', method: 'GET', requiresAuth: false },
-    { path: '/user/me', method: 'GET', requiresAuth: true },
-    { path: '/logbook/entries', method: 'GET', requiresAuth: true },
-  ]
-
-  const results: Record<string, string> = {}
-
-  for (const endpoint of endpoints) {
-    results[`${endpoint.method} ${endpoint.path}`] = endpoint.requiresAuth
-      ? 'requires authentication'
-      : 'public endpoint'
-  }
-
-  return results
-}
-
-function checkMemoryUsage() {
-  // In Cloudflare Workers, we have limited access to memory info
-  // This is more of a placeholder for monitoring
-  return {
-    status: 'managed by platform',
-    limit: '128MB per request',
-    monitoring: 'Use Cloudflare Analytics for detailed metrics',
-  }
-}
-
-async function checkDependencies(env: Env) {
-  const deps: Record<string, boolean> = {
-    database: !!env.DB,
-    kvStore: !!env.MUSIC_CATALOG,
-    authentication: !!(env.JWT_SECRET && env.MAGIC_LINK_SECRET),
-    emailService: !!env.RESEND_API_KEY,
-    googleOAuth: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
-    rateLimiter: !!env.RATE_LIMITER,
-  }
-
-  const required = ['database', 'authentication']
-  const optional = ['kvStore', 'emailService', 'googleOAuth', 'rateLimiter']
-
-  return {
-    required: Object.fromEntries(
-      required.map(key => [key, deps[key] ? 'configured' : 'missing'])
-    ),
-    optional: Object.fromEntries(
-      optional.map(key => [key, deps[key] ? 'configured' : 'not configured'])
-    ),
   }
 }

@@ -40,8 +40,7 @@ Comprehensive monitoring, logging, and debugging strategy for distributed edge s
 - `/livez` - Basic liveness check (is service running?)
 - `/readyz` - Readiness check (can serve traffic?)
 - `/health` - Comprehensive health with dependencies
-- `/health/detailed` - Deep diagnostics (admin only)
-- `/metrics` - Prometheus-format metrics (future)
+- `/health/detailed` and `/metrics` - scores and dictionary only
 
 **Health Response Structure**:
 

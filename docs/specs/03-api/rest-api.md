@@ -72,15 +72,15 @@ Public HTTP interface for authentication, data sync, user preferences, repertoir
   - `GET /api/autocomplete/pieces`
 - Pieces Utilities
   - `PUT /api/pieces/update-name`
-- Health & Metrics
-  - `GET /health`, `GET /health/detailed`, `GET /livez`, `GET /readyz`
-  - `GET /metrics` (Prometheus format)
+- Health
+  - `GET /health`, `GET /livez`, `GET /readyz`
 
 Note: There are no REST endpoints for logbook CRUD; log data is managed via Sync.
 
 ## Response Conventions
 
 - Responses may be raw objects or `{ success, ... }` depending on endpoint (see OpenAPI).
+- Errors are `{ success: false, error, code }`, where `code` repeats the HTTP status: 400, 401, 404 or 429 for a request that was refused, 500 for a fault on the server.
 - For exact schemas, use `/openapi.json` or see `api/src/api/openapi.ts`.
 
 ## Operational Limits
