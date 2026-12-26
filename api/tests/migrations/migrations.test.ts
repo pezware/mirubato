@@ -149,6 +149,30 @@ describe('database migrations', { timeout: 30_000 }, () => {
     expect(await countRows(db, 'sync_data')).toBe(1)
   })
 
+  it('keep goals and their progress history when goals get new columns', async () => {
+    const db = await createLiveLikeDatabase()
+    await seedUserData(db)
+    await apply(
+      db,
+      `INSERT INTO goals (id, user_id, title, status, created_at, updated_at)
+       VALUES ('g1', 'u1', 'Old goal', 'COMPLETED', 1, 1);
+       INSERT INTO goal_progress (id, goal_id, value) VALUES ('p1', 'g1', 30);`
+    )
+
+    await migrate(db, ['0012_add_goal_columns.sql'])
+
+    expect(await rows(db, 'SELECT * FROM goals')).toEqual([
+      expect.objectContaining({
+        id: 'g1',
+        status: 'COMPLETED',
+        type: 'custom',
+        target_value: null,
+        current_value: 0,
+      }),
+    ])
+    expect(await countRows(db, 'goal_progress')).toBe(1)
+  })
+
   // The reason for the migration history check below
   it('would delete synced data if 0007 ran on a database in use', async () => {
     const db = await createDatabase()
